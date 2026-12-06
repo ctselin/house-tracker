@@ -377,3 +377,9 @@ td.best { color: var(--brand); font-weight: 800; }
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); color: #ddd; font-size: 14px; background: linear-gradient(transparent, rgba(0,0,0,.7));
 }
 #lbDel { border: none; background: rgba(255,255,255,.15); color: #fff; border-radius: 999px; padding: 6px 14px; font-size: 14px; cursor: pointer; }
+
+.pop-title { display: block; width: 100%; text-align: left; border: none; background: none; padding: 0; font-size: 15px; font-weight: 800; color: var(--text); cursor: pointer; }
+.pop-go {
+  display: block; width: 100%; margin: 6px 0 2px; border: none; border-radius: 8px; padding: 8px;
+  background: var(--brand); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer;
+}

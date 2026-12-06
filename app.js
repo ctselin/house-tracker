@@ -852,18 +852,18 @@
   function popupHTML(h) {
     const p = ppp(h), ip = innerPpp(h), sp = sharePct(h), m = mrtText(h);
     return `<div class="pop">
-      <b>${h.fav ? '❤️ ' : ''}${esc(h.name)}</b><br>
+      <button type="button" class="pop-title" data-card="${h.id}">${h.fav ? '❤️ ' : ''}${esc(h.name)} ›</button>
       <span class="pop-price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
       ${p ? ` · ${fmt(p, 1)} 萬/坪` : ''}<br>
       ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
       ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
       ${m ? m + '<br>' : ''}${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
+      <button type="button" class="pop-go" data-card="${h.id}">📋 打開這間的卡片</button>
       <div class="pop-status">
         <button data-setstatus="todo" data-id="${h.id}" class="${h.status === 'todo' ? 'on todo' : ''}">⏳ 待看</button>
         <button data-setstatus="visited" data-id="${h.id}" class="${h.status === 'visited' ? 'on visited' : ''}">✅ 已看</button>
       </div>
       <div class="pop-actions">
-        <button data-card="${h.id}" class="pop-card">📋 看卡片</button>
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
         <button data-move="${h.id}">📌 位置</button>
       </div>
@@ -931,10 +931,12 @@
   $('#fitBtn').onclick = () => map && fitAll();
 
 
+  const APP_VERSION = 'v17';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');
   function openMenu() {
+    const v = document.querySelector('#appVersion'); if (v) v.textContent = '網站版本 ' + APP_VERSION;
     setup.me.value = me;
     setup.token.value = token;
     menu.showModal();
