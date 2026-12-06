@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#1f6f5c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>看房追蹤</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -28,9 +29,12 @@
   <select id="sort">
     <option value="new">最新新增</option>
     <option value="price">總價 低→高</option>
-    <option value="ppp">單價 低→高</option>
+    <option value="ppp">單價(扣車位) 低→高</option>
+    <option value="inner">室內單價 低→高</option>
+    <option value="share">公設比 低→高</option>
+    <option value="dist">離老家 近→遠</option>
     <option value="size">坪數 大→小</option>
-    <option value="rating">評分 高→低</option>
+    <option value="rating">家庭評分 高→低</option>
   </select>
 </div>
 
@@ -46,8 +50,24 @@
   <div id="compareBody"></div>
 </section>
 
+<section id="mapView" class="mapview hidden">
+  <div class="compare-head">
+    <h2>🗺️ 看房地圖</h2>
+    <button class="icon-btn" id="closeMap">✕</button>
+  </div>
+  <div id="map"></div>
+  <div class="map-tools">
+    <button id="homeBtn">🏡 老家</button>
+    <button id="fitBtn">🔍 看全部</button>
+  </div>
+  <div id="mapHint" class="map-hint hidden">👆 點地圖上的正確位置</div>
+  <div id="mapMissing" class="map-missing hidden"></div>
+  <div class="map-legend"><i class="lg fav"></i>喜歡 <i class="lg st-visited"></i>已看 <i class="lg st-todo"></i>待看 <i class="lg st-pass"></i>不考慮</div>
+</section>
+
 <div class="fab-row">
   <button class="fab secondary" id="compareBtn">📊 比較</button>
+  <button class="fab secondary" id="mapBtn">🗺️ 地圖</button>
   <button class="fab" id="addBtn">＋ 新增</button>
 </div>
 
@@ -56,12 +76,15 @@
   <form id="editForm" method="dialog">
     <h2 id="dlgTitle">新增物件</h2>
     <label>名稱 / 社區 *<input name="name" required placeholder="例：信義某某社區 8F"></label>
-    <label>地址<input name="address" placeholder="點地址可開 Google 地圖"></label>
+    <label>地址<input name="address" placeholder="填了會自動放到地圖上"></label>
     <div class="grid2">
       <label>總價（萬）<input name="price" type="number" inputmode="decimal" step="any"></label>
-      <label>權狀坪數<input name="size" type="number" inputmode="decimal" step="any"></label>
+      <label>權狀坪數（建坪）<input name="size" type="number" inputmode="decimal" step="any"></label>
+      <label>室內坪數（主建物+陽台）<input name="inner" type="number" inputmode="decimal" step="any" placeholder="實際使用面積"></label>
+      <label>車位價（萬）<input name="parkPrice" type="number" inputmode="decimal" step="any" placeholder="沒有就空白"></label>
+      <label>車位坪數<input name="parkSize" type="number" inputmode="decimal" step="any"></label>
       <label>房 / 廳 / 衛<input name="layout" placeholder="3/2/2"></label>
-      <label>樓層<input name="floor" placeholder="8F / 15F"></label>
+      <label>樓層<input name="floor" placeholder="14/14"></label>
       <label>屋齡（年）<input name="age" type="number" inputmode="numeric"></label>
       <label>車位<input name="parking" placeholder="平面 / 機械 / 無"></label>
       <label>管理費（月）<input name="fee" type="number" inputmode="numeric"></label>
@@ -75,7 +98,7 @@
       </select>
     </label>
     <label class="check"><input type="checkbox" name="fav"> ❤️ 喜歡，繼續追蹤</label>
-    <label>評分
+    <label hidden>評分
       <div class="stars" id="starInput"></div>
       <input type="hidden" name="rating">
     </label>
@@ -89,6 +112,21 @@
       <span class="spacer"></span>
       <button type="button" id="cancelBtn">取消</button>
       <button type="submit" class="primary">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Score dialog -->
+<dialog id="scoreDlg">
+  <form id="scoreForm" method="dialog">
+    <h2>⭐ <span id="scoreHouse"></span></h2>
+    <p class="hint"><b id="scoreWho"></b> 的評分，滿分 10 分。不確定的可以空白，再點一次可取消。全家各自評，卡片顯示平均。</p>
+    <div id="scoreRows"></div>
+    <div id="scoreOthers"></div>
+    <div class="dlg-actions">
+      <button type="button" id="scoreCancel">取消</button>
+      <span class="spacer"></span>
+      <button type="submit" class="primary">儲存評分</button>
     </div>
   </form>
 </dialog>
@@ -110,6 +148,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=3"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

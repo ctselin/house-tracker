@@ -3,7 +3,24 @@
   const REMOTE = 'https://api.github.com/repos/ctselin/house-tracker-data/contents/houses.json';
   const $ = (s) => document.querySelector(s);
   let all = load(); // includes deleted tombstones
-  let houses = all.filter((h) => !h.deleted);
+  let houses = [];
+  let comments = []; // 家人留言：各自一筆，存在同一個陣列（type: 'comment'），同時留言不會互蓋
+  let scores = []; // 家人評分：每人每間一筆（type: 'score'）
+  const CATS = [
+    ['traffic', '交通'], ['life', '生活機能'], ['layout', '格局'], ['view', '採光視野'],
+    ['build', '施工品質'], ['deco', '裝潢'], ['env', '社區環境'],
+  ];
+  function scoreOf(hid) {
+    const list = scores.filter((s) => s.houseId === hid);
+    const cat = {};
+    for (const [k] of CATS) {
+      const v = list.map((s) => s.s && s.s[k]).filter((x) => x != null);
+      cat[k] = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    }
+    const filled = Object.values(cat).filter((x) => x != null);
+    const overall = filled.length ? filled.reduce((a, b) => a + b, 0) / filled.length : null;
+    return { n: list.length, cat, overall, list };
+  }
   let filter = 'all';
   let editingId = null;
   let token = localStorage.getItem('ht-token') || '';
@@ -15,8 +32,11 @@
   }
   function saveLocal() {
     localStorage.setItem(KEY, JSON.stringify(all));
-    houses = all.filter((h) => !h.deleted);
+    houses = all.filter((h) => !h.deleted && !h.type);
+    comments = all.filter((c) => !c.deleted && c.type === 'comment').sort((a, b) => a.created - b.created);
+    scores = all.filter((s) => !s.deleted && s.type === 'score');
     render();
+    if (map && !$('#mapView').classList.contains('hidden')) drawMarkers();
   }
   function save() { saveLocal(); queueSync(); }
   function touch(h) { h.updated = Date.now(); if (me) h.by = me; }
@@ -52,7 +72,7 @@
   }
 
   function merge(a, b) {
-    const ok = (h) => h && h.id && h.name;
+    const ok = (h) => h && h.id && (h.name || h.type === 'comment' || h.type === 'score');
     const map = new Map(a.filter(ok).map((h) => [h.id, h]));
     for (const h of b.filter(ok)) {
       const cur = map.get(h.id);
@@ -103,7 +123,20 @@
 
   // ---------- helpers ----------
   const num = (v) => (v === '' || v == null || isNaN(+v) ? null : +v);
-  const ppp = (h) => (h.price && h.size ? h.price / h.size : null);
+  // 價格計算：總價、坪數都先扣掉車位
+  const netPrice = (h) => (h.price ? h.price - (h.parkPrice || 0) : null);
+  const netSize = (h) => (h.size ? h.size - (h.parkSize || 0) : null);
+  const ppp = (h) => (netPrice(h) && netSize(h) ? netPrice(h) / netSize(h) : null); // 單價（扣車位）
+  const innerPpp = (h) => (netPrice(h) && h.inner ? netPrice(h) / h.inner : null); // 室內單價
+  const sharePct = (h) => (h.inner && netSize(h) ? (1 - h.inner / netSize(h)) * 100 : null); // 公設比
+  const HOME = { lat: 25.1231709, lng: 121.5026531, label: '老家・崇仁路一段159巷' };
+  const distKm = (h) => {
+    if (h.lat == null || h.lng == null) return null;
+    const R = 6371, rad = Math.PI / 180;
+    const dLat = (h.lat - HOME.lat) * rad, dLng = (h.lng - HOME.lng) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(HOME.lat * rad) * Math.cos(h.lat * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  };
   const fmt = (n, d = 0) => (n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: d }));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const STATUS = { todo: '待看', visited: '已看', pass: '不考慮' };
@@ -119,7 +152,8 @@
       if (filter === 'fav' && !h.fav) return false;
       if (['visited', 'todo', 'pass'].includes(filter) && h.status !== filter) return false;
       if (q) {
-        const hay = [h.name, h.address, h.notes, h.pros, h.cons, h.who, h.layout].join(' ').toLowerCase();
+        const cm = comments.filter((c) => c.houseId === h.id).map((c) => c.by + ' ' + c.text);
+        const hay = [h.name, h.address, h.notes, h.pros, h.cons, h.who, h.layout, ...cm].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -134,13 +168,21 @@
     const s = $('#sort').value;
     if (s === 'price') list.sort((a, b) => nullLast(a, b, (h) => h.price));
     else if (s === 'ppp') list.sort((a, b) => nullLast(a, b, ppp));
+    else if (s === 'inner') list.sort((a, b) => nullLast(a, b, innerPpp));
+    else if (s === 'share') list.sort((a, b) => nullLast(a, b, sharePct));
+    else if (s === 'dist') list.sort((a, b) => nullLast(a, b, distKm));
     else if (s === 'size') list.sort((a, b) => nullLast(a, b, (h) => h.size, -1));
-    else if (s === 'rating') list.sort((a, b) => nullLast(a, b, (h) => h.rating || null, -1));
+    else if (s === 'rating') list.sort((a, b) => nullLast(a, b, (h) => scoreOf(h.id).overall, -1));
     else list.sort((a, b) => (b.created || 0) - (a.created || 0));
     return list;
   }
 
+  let pendingRender = false;
   function render() {
+    // 有人正在打留言時先不要重畫，免得打到一半的字被洗掉
+    const ae = document.activeElement;
+    if (ae && ae.closest && ae.closest('.cmt-form') && ae.value) { pendingRender = true; return; }
+    pendingRender = false;
     // tab counts
     const counts = {
       all: houses.length,
@@ -180,13 +222,53 @@
     main.innerHTML = list.map(cardHTML).join('');
   }
 
+  function statsHTML(h) {
+    const sp = sharePct(h);
+    const cells = [
+      ['建坪', h.size ? fmt(h.size, 2) : null, ''],
+      ['室內', h.inner ? fmt(h.inner, 2) : null, 'hl'],
+      ['公設', sp != null ? fmt(sp, 1) + '%' : null, sp == null ? '' : sp > 35 ? 'bad' : sp < 30 ? 'good' : 'hl'],
+      ['樓層', h.floor ? esc(h.floor) : null, ''],
+      ['屋齡', h.age != null && h.age !== '' ? esc(h.age) : null, ''],
+    ];
+    return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${v == null ? 'na' : c}"><b>${v ?? '—'}</b><span>${k}</span></div>`).join('')}</div>`;
+  }
+
+  const shortTime = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  function commentsHTML(h) {
+    const list = comments.filter((c) => c.houseId === h.id);
+    return `<div class="comments">
+      <div class="cmt-title">💬 家人留言${list.length ? ` (${list.length})` : ''}</div>
+      ${list.map((c) => `<div class="cmt">
+        <span class="cmt-who">${esc(c.by || '?')}</span>
+        <span class="cmt-text">${esc(c.text)}</span>
+        <span class="cmt-time">${shortTime(c.created)}</span>
+        ${c.by === me ? `<button class="cmt-del" data-cdel="${c.id}" aria-label="刪除留言">✕</button>` : ''}
+      </div>`).join('')}
+      <form class="cmt-form" data-hid="${h.id}">
+        <input name="text" placeholder="${me ? esc(me) + '，' : ''}寫下你的看法…" autocomplete="off" enterkeyhint="send">
+        <button type="submit">送出</button>
+      </form>
+    </div>`;
+  }
+
+  const scoreCls = (v) => (v == null ? 'na' : v >= 8 ? 'good' : v < 6 ? 'bad' : '');
+  function scoreHTML(h) {
+    const sc = scoreOf(h.id);
+    const mine = sc.list.some((s) => s.by === me);
+    return `<div class="score-box">
+      <div class="score-main ${scoreCls(sc.overall)}">
+        <b>${sc.overall != null ? fmt(sc.overall, 1) : '—'}</b><span>/10<br>${sc.n ? sc.n + ' 人評' : '還沒人評'}</span>
+      </div>
+      <div class="score-cats">${CATS.map(([k, label]) => `<div class="${scoreCls(sc.cat[k])}"><span>${label}</span><b>${sc.cat[k] != null ? fmt(sc.cat[k], 1) : '—'}</b></div>`).join('')}</div>
+      <button class="score-btn" data-act="score">${mine ? '✏️ 改我的評分' : '⭐ 我來評分'}</button>
+    </div>`;
+  }
+
   function cardHTML(h) {
-    const p = ppp(h);
+    const p = ppp(h), ip = innerPpp(h), d = distKm(h);
     const chips = [
       h.layout && `${esc(h.layout)} 房`,
-      h.size && `${fmt(h.size, 2)} 坪`,
-      h.floor && esc(h.floor),
-      h.age != null && h.age !== '' && `屋齡 ${esc(h.age)} 年`,
       h.parking && `車位 ${esc(h.parking)}`,
       h.fee && `管理費 ${fmt(h.fee)}`,
     ].filter(Boolean).map((c) => `<span class="chip">${c}</span>`).join('');
@@ -199,11 +281,17 @@
         <button class="fav-btn ${h.fav ? 'on' : ''}" data-act="fav" aria-label="喜歡">❤️</button>
       </div>
       ${h.address ? `<a class="addr" href="${mapUrl}" target="_blank" rel="noopener">📍 ${esc(h.address)}</a>` : ''}
+      ${d != null ? `<div class="dist">🏡 距老家 ${fmt(d, 1)} 公里${h.approx ? '（大約位置）' : ''}</div>` : ''}
       <div class="price-row">
         <span class="price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
-        ${p ? `<span class="ppp">${fmt(p, 1)} 萬/坪</span>` : ''}
-        ${stars}
+        ${h.parkPrice ? `<span class="ppp">含車位 ${fmt(h.parkPrice)} 萬</span>` : ''}
       </div>
+      ${statsHTML(h)}
+      ${scoreHTML(h)}
+      ${p || ip ? `<div class="unit-row">
+        ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice ? '（扣車位）' : ''}</span></div>` : ''}
+        ${ip ? `<div><b>${fmt(ip, 1)}</b> 萬/坪<span>室內實際單價</span></div>` : ''}
+      </div>` : ''}
       <div class="meta">
         <span class="chip status-${h.status}">${STATUS[h.status]}</span>
         ${h.date ? `<span class="chip">📅 ${esc(h.date)}</span>` : ''}
@@ -213,8 +301,10 @@
       ${h.pros ? `<div class="pc"><b>👍</b> ${esc(h.pros)}</div>` : ''}
       ${h.cons ? `<div class="pc"><b>👎</b> ${esc(h.cons)}</div>` : ''}
       ${h.notes ? `<div class="pc"><b>📝</b> ${esc(h.notes)}</div>` : ''}
+      ${commentsHTML(h)}
       <div class="card-actions">
         <button data-act="edit">✏️ 編輯</button>
+        <button data-act="map">🗺️ 地圖</button>
         ${h.status !== 'visited' ? `<button data-act="visited">✅ 已看</button>` : ''}
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
       </div>
@@ -222,7 +312,37 @@
     </article>`;
   }
 
+  $('#list').addEventListener('focusout', () => {
+    if (pendingRender) setTimeout(() => { if (pendingRender) render(); }, 300);
+  });
+
+  $('#list').addEventListener('submit', (e) => {
+    const f = e.target.closest('.cmt-form');
+    if (!f) return;
+    e.preventDefault();
+    const text = f.text.value.trim();
+    if (!text) return;
+    if (!me) {
+      const n = prompt('你是誰？（例如：妹、媽）');
+      if (!n || !n.trim()) return;
+      me = n.trim(); localStorage.setItem('ht-me', me);
+    }
+    f.text.value = '';
+    f.text.blur();
+    const c = { id: uid(), type: 'comment', houseId: f.dataset.hid, text, created: Date.now() };
+    touch(c);
+    all.push(c);
+    save();
+    toast('已留言');
+  });
+
   $('#list').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-cdel]');
+    if (del) {
+      const c = all.find((x) => x.id === del.dataset.cdel);
+      if (c && confirm('刪除這則留言？')) { c.deleted = true; touch(c); save(); }
+      return;
+    }
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const id = btn.closest('.card').dataset.id;
@@ -232,6 +352,8 @@
     if (act === 'fav') { h.fav = !h.fav; touch(h); save(); toast(h.fav ? '已加入喜歡 ❤️' : '已取消喜歡'); }
     if (act === 'visited') { h.status = 'visited'; h.date = h.date || new Date().toISOString().slice(0, 10); touch(h); save(); toast('標記為已看'); }
     if (act === 'edit') openEdit(h);
+    if (act === 'map') openMap(h.id);
+    if (act === 'score') openScore(h);
   });
 
   document.querySelectorAll('#tabs button').forEach((b) =>
@@ -292,17 +414,97 @@
       pros: fd.get('pros').trim(),
       cons: fd.get('cons').trim(),
       notes: fd.get('notes').trim(),
+      parkPrice: num(fd.get('parkPrice')),
+      parkSize: num(fd.get('parkSize')),
+      inner: num(fd.get('inner')),
     };
     touch(data);
+    let h;
     if (editingId) {
-      Object.assign(all.find((x) => x.id === editingId), data);
+      h = all.find((x) => x.id === editingId);
+      if (h.address !== data.address) { h.lat = null; h.lng = null; }
+      Object.assign(h, data);
     } else {
-      all.push({ id: uid(), created: Date.now(), ...data });
+      h = { id: uid(), created: Date.now(), ...data };
+      all.push(h);
     }
     dlg.close();
     save();
     toast('已儲存');
+    if (h.address && h.lat == null) geocode(h);
   });
+
+  // ---------- family scores ----------
+  const scoreDlg = $('#scoreDlg');
+  let scoringId = null, draft = {};
+  function askName() {
+    if (me) return true;
+    const n = prompt('你是誰？（例如：妹、媽）');
+    if (!n || !n.trim()) return false;
+    me = n.trim(); localStorage.setItem('ht-me', me);
+    return true;
+  }
+  function drawScoreRows() {
+    $('#scoreRows').innerHTML = CATS.map(([k, label]) => `
+      <div class="sc-row"><div class="sc-label">${label}<b>${draft[k] ?? ''}</b></div>
+        <div class="sc-btns" data-cat="${k}">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) =>
+          `<button type="button" data-n="${n}" class="${draft[k] === n ? 'on' : ''} ${draft[k] != null && n <= draft[k] ? 'fill' : ''}">${n}</button>`).join('')}</div>
+      </div>`).join('');
+  }
+  function openScore(h) {
+    if (!askName()) return;
+    scoringId = h.id;
+    const mine = scores.find((s) => s.houseId === h.id && s.by === me);
+    draft = { ...(mine ? mine.s : {}) };
+    $('#scoreHouse').textContent = h.name;
+    $('#scoreWho').textContent = me;
+    drawScoreRows();
+    const others = scoreOf(h.id).list.filter((s) => s.by !== me);
+    $('#scoreOthers').innerHTML = others.length
+      ? '<div class="cmt-title">其他人的評分</div>' + others.map((s) => `<div class="sc-other"><b>${esc(s.by)}</b> ${CATS.filter(([k]) => s.s[k] != null).map(([k, l]) => `${l} ${s.s[k]}`).join('・')}</div>`).join('')
+      : '';
+    scoreDlg.showModal();
+  }
+  $('#scoreRows').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-n]'); if (!b) return;
+    const k = b.parentElement.dataset.cat, n = +b.dataset.n;
+    if (draft[k] === n) delete draft[k]; else draft[k] = n;
+    drawScoreRows();
+  });
+  $('#scoreCancel').onclick = () => scoreDlg.close();
+  $('#scoreForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = `score_${scoringId}_${me}`;
+    let s = all.find((x) => x.id === id);
+    if (!s) { s = { id, type: 'score', houseId: scoringId, created: Date.now() }; all.push(s); }
+    s.s = { ...draft };
+    s.deleted = !Object.keys(draft).length;
+    touch(s);
+    scoreDlg.close();
+    save();
+    toast('評分已儲存');
+  });
+
+  // 用地址找地圖座標（OpenStreetMap），找不到門牌就退到巷、路
+  async function geocode(h) {
+    const a = h.address;
+    const tries = [a, a.replace(/\d+(-\d+)?號.*$/, ''), a.replace(/\d+(巷|弄).*$/, ''), a.replace(/[一二三四五六七八九十]段.*$/, '')]
+      .map((s) => s.trim()).filter((s, i, arr) => s && arr.indexOf(s) === i);
+    for (const q of tries) {
+      try {
+        const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&q=' + encodeURIComponent(q));
+        const j = await r.json();
+        if (j[0]) {
+          h.lat = +j[0].lat; h.lng = +j[0].lon; h.approx = q !== a;
+          touch(h); save();
+          toast(h.approx ? '已大約定位，可在地圖上調整' : '已在地圖上定位');
+          return;
+        }
+      } catch { return; }
+      await new Promise((r) => setTimeout(r, 1100));
+    }
+    toast('找不到地址位置，可在地圖上手動放');
+  }
   $('#cancelBtn').onclick = () => dlg.close();
   $('#delBtn').onclick = () => {
     if (!editingId || !confirm('確定刪除這個物件？')) return;
@@ -332,11 +534,15 @@
 
     const cols = [
       ['總價(萬)', (h) => h.price, 0, 'min'],
-      ['坪數', (h) => h.size, 2, 'max'],
-      ['單價(萬/坪)', ppp, 1, 'min'],
-      ['屋齡', (h) => h.age, 0, 'min'],
+      ['建坪', (h) => h.size, 2, 'max'],
+      ['室內坪', (h) => h.inner, 2, 'max'],
+      ['公設%', sharePct, 1, 'min'],
+      ['單價(扣車位)', ppp, 1, 'min'],
+      ['室內單價', innerPpp, 1, 'min'],
+      ['屋齡', (h) => h.age, 1, 'min'],
+      ['距老家km', distKm, 1, 'min'],
       ['管理費', (h) => h.fee, 0, 'min'],
-      ['評分', (h) => h.rating || null, 0, 'max'],
+      ['家庭評分', (h) => scoreOf(h.id).overall, 1, 'max'],
     ];
     const best = cols.map(([, f, , dir]) => {
       const v = list.map(f).filter((x) => x != null);
@@ -351,11 +557,106 @@
     </table></div></div>`;
 
     $('#compareBody').innerHTML = list.length
-      ? `<p class="hint" style="padding:10px 14px 0">${title}</p>` + bars('總價', (h) => h.price, '萬', 0) + bars('單價', ppp, '萬/坪', 1) + table
+      ? `<p class="hint" style="padding:10px 14px 0">${title}</p>` + bars('總價', (h) => h.price, '萬', 0) + bars('單價（扣車位）', ppp, '萬/坪', 1) + bars('室內實際單價', innerPpp, '萬/坪', 1) + bars('公設比', sharePct, '%', 1) + table
       : '<div class="empty">還沒有可比較的物件</div>';
   }
   $('#compareBtn').onclick = () => { renderCompare(); $('#compare').classList.remove('hidden'); window.scrollTo(0, 0); };
   $('#closeCompare').onclick = () => $('#compare').classList.add('hidden');
+
+  // ---------- map ----------
+  let map = null, layer = null, movingId = null;
+  const markers = new Map();
+
+  function openMap(focusId) {
+    $('#mapView').classList.remove('hidden');
+    if (!map) {
+      map = L.map('map', { zoomControl: false }).setView([HOME.lat, HOME.lng], 14);
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '© OpenStreetMap',
+      }).addTo(map);
+      L.marker([HOME.lat, HOME.lng], {
+        icon: L.divIcon({ className: '', html: '<div class="home-pin">🏡 老家</div>', iconSize: null, iconAnchor: [36, 38] }),
+        zIndexOffset: 1000,
+      }).addTo(map).bindPopup(`<b>${HOME.label}</b>`);
+      layer = L.layerGroup().addTo(map);
+      map.on('click', (e) => {
+        if (!movingId) return;
+        const h = all.find((x) => x.id === movingId);
+        movingId = null;
+        $('#mapHint').classList.add('hidden');
+        if (!h) return;
+        h.lat = +e.latlng.lat.toFixed(6); h.lng = +e.latlng.lng.toFixed(6); h.approx = false;
+        touch(h); save(); drawMarkers(); toast('位置已更新');
+      });
+    }
+    setTimeout(() => {
+      map.invalidateSize();
+      drawMarkers();
+      const h = focusId && houses.find((x) => x.id === focusId);
+      if (h && h.lat != null) { map.setView([h.lat, h.lng], 16); markers.get(h.id)?.openPopup(); }
+      else if (h) { toast('這間還沒有位置，點「放到地圖」'); }
+      else fitAll();
+    }, 50);
+  }
+
+  function fitAll() {
+    const pts = visible().filter((h) => h.lat != null).map((h) => [h.lat, h.lng]);
+    pts.push([HOME.lat, HOME.lng]);
+    if (pts.length === 1) map.setView(pts[0], 15);
+    else map.fitBounds(pts, { paddingTopLeft: [50, 130], paddingBottomRight: [70, 130], maxZoom: 16 });
+  }
+
+  function popupHTML(h) {
+    const p = ppp(h), ip = innerPpp(h), sp = sharePct(h), d = distKm(h);
+    return `<div class="pop">
+      <b>${h.fav ? '❤️ ' : ''}${esc(h.name)}</b><br>
+      <span class="pop-price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
+      ${p ? ` · ${fmt(p, 1)} 萬/坪` : ''}<br>
+      ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
+      ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
+      ${scoreOf(h.id).overall != null ? `⭐ 家庭評分 ${fmt(scoreOf(h.id).overall, 1)}/10<br>` : ''}
+      ${d != null ? `🏡 距老家 ${fmt(d, 1)} 公里${h.approx ? '（大約位置）' : ''}<br>` : ''}
+      <div class="pop-actions">
+        ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
+        <button data-move="${h.id}">📌 調整位置</button>
+      </div>
+    </div>`;
+  }
+
+  function drawMarkers() {
+    if (!map) return;
+    layer.clearLayers(); markers.clear();
+    const list = visible();
+    for (const h of list) {
+      if (h.lat == null) continue;
+      const cls = `pin st-${h.status}${h.fav ? ' fav' : ''}${h.approx ? ' approx' : ''}`;
+      const label = (h.fav ? '❤️ ' : '') + (h.price ? fmt(h.price) + '萬' : esc(h.name).slice(0, 6));
+      const m = L.marker([h.lat, h.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="${cls}">${label}</div>`, iconSize: null, iconAnchor: [30, 34] }),
+      }).bindPopup(popupHTML(h));
+      m.addTo(layer); markers.set(h.id, m);
+    }
+    const missing = list.filter((h) => h.lat == null);
+    $('#mapMissing').innerHTML = missing.length
+      ? `還沒定位：${missing.map((h) => `<button data-place="${h.id}">${esc(h.name)}</button>`).join('')}`
+      : '';
+    $('#mapMissing').classList.toggle('hidden', !missing.length);
+  }
+
+  function startMove(id) {
+    movingId = id;
+    map.closePopup();
+    $('#mapHint').classList.remove('hidden');
+  }
+  $('#mapView').addEventListener('click', (e) => {
+    const mv = e.target.closest('[data-move],[data-place]');
+    if (mv) startMove(mv.dataset.move || mv.dataset.place);
+  });
+  $('#mapBtn').onclick = () => openMap();
+  $('#closeMap').onclick = () => { $('#mapView').classList.add('hidden'); movingId = null; $('#mapHint').classList.add('hidden'); };
+  $('#homeBtn').onclick = () => map && map.setView([HOME.lat, HOME.lng], 16);
+  $('#fitBtn').onclick = () => map && fitAll();
 
 
   // ---------- settings menu ----------
@@ -396,7 +697,7 @@
   };
 
   // drop sample data left over from the first version
-  all = all.filter((h) => h && h.id && h.name && !String(h.id).startsWith('demo'));
+  all = all.filter((h) => h && h.id && (h.name || h.type === 'comment' || h.type === 'score') && !String(h.id).startsWith('demo'));
   saveLocal();
   sync();
   if (!token) openMenu();
