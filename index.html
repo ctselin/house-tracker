@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>看房追蹤</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>🏠 看房追蹤</h1>
+  <button class="icon-btn" id="menuBtn" aria-label="選單">⋯</button>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-filter="all" class="active">全部</button>
+  <button data-filter="fav">❤️ 喜歡</button>
+  <button data-filter="visited">已看</button>
+  <button data-filter="todo">待看</button>
+  <button data-filter="pass">不考慮</button>
+</nav>
+
+<div class="toolbar">
+  <input type="search" id="search" placeholder="搜尋地址、社區、備註…">
+  <select id="sort">
+    <option value="new">最新新增</option>
+    <option value="price">總價 低→高</option>
+    <option value="ppp">單價 低→高</option>
+    <option value="size">坪數 大→小</option>
+    <option value="rating">評分 高→低</option>
+  </select>
+</div>
+
+<div class="summary" id="summary"></div>
+
+<main id="list"></main>
+
+<section id="compare" class="compare hidden">
+  <div class="compare-head">
+    <h2>價格比較</h2>
+    <button class="icon-btn" id="closeCompare">✕</button>
+  </div>
+  <div id="compareBody"></div>
+</section>
+
+<div class="fab-row">
+  <button class="fab secondary" id="compareBtn">📊 比較</button>
+  <button class="fab" id="addBtn">＋ 新增</button>
+</div>
+
+<!-- Edit dialog -->
+<dialog id="editDlg">
+  <form id="editForm" method="dialog">
+    <h2 id="dlgTitle">新增物件</h2>
+    <label>名稱 / 社區 *<input name="name" required placeholder="例：信義某某社區 8F"></label>
+    <label>地址<input name="address" placeholder="點地址可開 Google 地圖"></label>
+    <div class="grid2">
+      <label>總價（萬）<input name="price" type="number" inputmode="decimal" step="any"></label>
+      <label>權狀坪數<input name="size" type="number" inputmode="decimal" step="any"></label>
+      <label>房 / 廳 / 衛<input name="layout" placeholder="3/2/2"></label>
+      <label>樓層<input name="floor" placeholder="8F / 15F"></label>
+      <label>屋齡（年）<input name="age" type="number" inputmode="numeric"></label>
+      <label>車位<input name="parking" placeholder="平面 / 機械 / 無"></label>
+      <label>管理費（月）<input name="fee" type="number" inputmode="numeric"></label>
+      <label>看房日期<input name="date" type="date"></label>
+    </div>
+    <label>狀態
+      <select name="status">
+        <option value="todo">待看</option>
+        <option value="visited">已看</option>
+        <option value="pass">不考慮</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="fav"> ❤️ 喜歡，繼續追蹤</label>
+    <label>評分
+      <div class="stars" id="starInput"></div>
+      <input type="hidden" name="rating">
+    </label>
+    <label>誰看的 / 誰喜歡<input name="who" placeholder="爸、媽、我"></label>
+    <label>物件連結<input name="link" type="url" placeholder="591、信義、永慶網址"></label>
+    <label>優點<textarea name="pros" rows="2"></textarea></label>
+    <label>缺點<textarea name="cons" rows="2"></textarea></label>
+    <label>備註<textarea name="notes" rows="2"></textarea></label>
+    <div class="dlg-actions">
+      <button type="button" class="danger" id="delBtn">刪除</button>
+      <span class="spacer"></span>
+      <button type="button" id="cancelBtn">取消</button>
+      <button type="submit" class="primary">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Menu dialog -->
+<dialog id="menuDlg">
+  <h2>家人共享 / 備份</h2>
+  <p class="hint">資料目前存在這支手機的瀏覽器裡。要給家人看，用下面的分享連結，對方打開就會匯入。</p>
+  <button class="wide primary" id="shareBtn">🔗 複製分享連結</button>
+  <button class="wide" id="exportBtn">⬇️ 匯出備份檔 (JSON)</button>
+  <label class="wide file-btn">⬆️ 匯入備份檔<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+  <button class="wide" id="demoBtn">🧪 載入範例資料</button>
+  <button class="wide danger" id="clearBtn">🗑️ 清空全部資料</button>
+  <button class="wide" id="closeMenu">關閉</button>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
