@@ -67,7 +67,7 @@ node tools/upsert.mjs list
    - 營造廠是否甲級、有無公共工程或知名作品
 3. 寫進欄位：
    - `builder` / `contractor` / `architect`：公司或建築師名稱（查不到就不要給這個欄位）
-   - `builderInfo` / `contractorInfo` / `architectInfo`：2–3 句中文摘要，最後加「（來源：網站名）」
+   - `builderInfo` / `contractorInfo` / `architectInfo`：2–3 句中文摘要，最後加「（來源：網站名）」。**卡片上只顯示第一句（到第一個「。」為止）**，所以第一句要放最重要的結論，例如「上市建設公司，查無本社區品質糾紛。」或「⚠️ 2022 年有漏水訴訟。」，細節放後面。
    - `builderFlag` / `contractorFlag` / `architectFlag`：查到明顯負面新聞填 `warn`，口碑明顯很好填 `good`，其他不要給
    - `researched`：今天日期 `YYYY-MM-DD`
 4. 不確定的不要猜，Info 寫「查無公開資料」。負面消息要寫具體事件與年份，不要誇大。
