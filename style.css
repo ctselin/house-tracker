@@ -337,3 +337,6 @@ td.best { color: var(--brand); font-weight: 800; }
 .more-text { margin-top: 6px; color: #444; line-height: 1.55; white-space: pre-wrap; }
 .more-src { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .more-src a { background: var(--brand-light); color: var(--brand); text-decoration: none; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+
+.meta-top { margin: 4px 0 2px; }
+.card .comments { margin-top: 8px; }

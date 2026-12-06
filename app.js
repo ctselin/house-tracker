@@ -325,6 +325,11 @@
         <div class="card-title">${esc(h.name)}</div>
         <button class="fav-btn ${h.fav ? 'on' : ''}" data-act="fav" aria-label="喜歡">❤️</button>
       </div>
+      <div class="meta meta-top">
+        <span class="chip status-${h.status}">${STATUS[h.status]}</span>
+        ${h.date ? `<span class="chip">📅 ${esc(h.date)}</span>` : ''}
+        ${h.who ? `<span class="chip">👤 ${esc(h.who)}</span>` : ''}
+      </div>
       ${h.address ? `<a class="addr" href="${mapUrl}" target="_blank" rel="noopener">📍 ${esc(h.address)}</a>` : ''}
       ${m ? `<div class="dist">${m}</div>` : ''}
       <div class="price-row">
@@ -336,20 +341,14 @@
         ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice ? '（扣車位）' : ''}</span></div>` : ''}
         ${ip ? `<div><b>${fmt(ip, 1)}</b> 萬/坪<span>室內實際單價</span></div>` : ''}
       </div>` : ''}
-      ${firmsHTML(h)}
-      ${scoreHTML(h)}
-      <div class="meta">
-        <span class="chip status-${h.status}">${STATUS[h.status]}</span>
-        ${h.date ? `<span class="chip">📅 ${esc(h.date)}</span>` : ''}
-        ${h.who ? `<span class="chip">👤 ${esc(h.who)}</span>` : ''}
-      </div>
+      ${commentsHTML(h)}
       ${h.pros ? `<div class="pc"><b>👍</b> ${esc(h.pros)}</div>` : ''}
       ${h.cons ? `<div class="pc"><b>👎</b> ${esc(h.cons)}</div>` : ''}
       ${h.notes ? (h.notes.length > 40
         ? `<details class="pc notes"><summary><b>📝</b> ${esc(h.notes.slice(0, 28))}…</summary>${esc(h.notes)}</details>`
         : `<div class="pc"><b>📝</b> ${esc(h.notes)}</div>`) : ''}
       ${moreHTML(h)}
-      ${commentsHTML(h)}
+      ${firmsHTML(h)}
       <div class="card-actions">
         <button data-act="edit">✏️ 編輯</button>
         ${h.status !== 'pass' ? `<button data-act="map">🗺️ 地圖</button>` : ''}
@@ -603,7 +602,6 @@
       ['屋齡', (h) => h.age, 1, 'min'],
       ['捷運步行(分)', mrtKey, 0, 'min'],
       ['管理費', (h) => h.fee, 0, 'min'],
-      ['家庭評分', (h) => scoreOf(h.id).overall, 1, 'max'],
     ];
     const best = cols.map(([, f, , dir]) => {
       const v = list.map(f).filter((x) => x != null);
@@ -676,7 +674,6 @@
       ${p ? ` · ${fmt(p, 1)} 萬/坪` : ''}<br>
       ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
       ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
-      ${scoreOf(h.id).overall != null ? `⭐ 家庭評分 ${fmt(scoreOf(h.id).overall, 1)}/10<br>` : ''}
       ${m ? m + '<br>' : ''}${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
       <div class="pop-actions">
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
