@@ -29,7 +29,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--brand); color: #fff;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
 }
-.top h1 { font-size: 20px; margin: 0; }
+.top h1 { font-size: 20px; margin: 0; flex: 1; }
+.sync-pill {
+  border: none; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+  background: rgba(255,255,255,.2); color: #fff; white-space: nowrap;
+}
+.sync-pill.err { background: #ffdddd; color: var(--danger); }
+.by { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .icon-btn {
   background: none; border: none; color: inherit;
   font-size: 22px; padding: 4px 10px; cursor: pointer;

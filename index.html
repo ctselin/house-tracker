@@ -11,7 +11,8 @@
 <body>
 <header class="top">
   <h1>🏠 看房追蹤</h1>
-  <button class="icon-btn" id="menuBtn" aria-label="選單">⋯</button>
+  <button class="sync-pill" id="syncPill">未連線</button>
+  <button class="icon-btn" id="menuBtn" aria-label="設定">⚙️</button>
 </header>
 
 <nav class="tabs" id="tabs">
@@ -94,13 +95,16 @@
 
 <!-- Menu dialog -->
 <dialog id="menuDlg">
-  <h2>家人共享 / 備份</h2>
-  <p class="hint">資料目前存在這支手機的瀏覽器裡。要給家人看，用下面的分享連結，對方打開就會匯入。</p>
-  <button class="wide primary" id="shareBtn">🔗 複製分享連結</button>
+  <form id="setupForm" method="dialog">
+    <h2>家庭共用設定</h2>
+    <p class="hint">輸入一次就好。資料會存在 GitHub 私人資料庫，全家打開網頁就看到同一份最新清單。</p>
+    <label>你是誰（顯示誰改的）<input name="me" placeholder="爸 / 媽 / 哥…" autocomplete="nickname"></label>
+    <label>家庭金鑰<input name="token" type="password" placeholder="github_pat_…" autocomplete="off"></label>
+    <button type="submit" class="wide primary">💾 儲存並同步</button>
+  </form>
+  <button class="wide" id="syncNowBtn">🔄 立即同步</button>
   <button class="wide" id="exportBtn">⬇️ 匯出備份檔 (JSON)</button>
-  <label class="wide file-btn">⬆️ 匯入備份檔<input type="file" id="importFile" accept="application/json,.json" hidden></label>
-  <button class="wide" id="demoBtn">🧪 載入範例資料</button>
-  <button class="wide danger" id="clearBtn">🗑️ 清空全部資料</button>
+  <button class="wide danger" id="logoutBtn">🚪 這支手機登出金鑰</button>
   <button class="wide" id="closeMenu">關閉</button>
 </dialog>
 

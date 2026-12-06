@@ -7,11 +7,16 @@
 - 狀態：待看 / 已看 / 不考慮，❤️ 喜歡繼續追蹤，1–5 星評分
 - 自動算單價（萬/坪），可依總價、單價、坪數、評分排序
 - 📊 比較頁：長條圖 + 總表，標出每項最好的物件
-- 家人共享：「⋯」選單 → 複製分享連結，家人點開即可合併資料（同一筆以較新的修改為準）
-- 匯出 / 匯入 JSON 備份
+- 家人共用：資料存在私人 repo `ctselin/house-tracker-data` 的 `houses.json`，
+  全家打開網頁就看到同一份清單，每張卡片顯示誰最後修改
+- 自動同步：每次修改立即上傳；回到網頁或每 45 秒自動抓最新資料；同時修改會自動合併
 
-## 注意
-資料存在各自手機的瀏覽器（localStorage），不會上傳到任何伺服器。
-清除瀏覽器資料會不見，記得定期匯出備份。
+## 設定（每支手機一次）
+1. 到 https://github.com/settings/personal-access-tokens/new 建立 fine-grained token
+   - Repository access：Only select repositories → `house-tracker-data`
+   - Permissions → Contents：Read and write
+2. 打開網站 → ⚙️ → 填「你是誰」與家庭金鑰 → 儲存並同步
+
+金鑰只存在該手機瀏覽器，不在程式碼裡。網站程式碼公開，但沒有金鑰看不到資料。
 
 純 HTML/CSS/JS，無需建置，GitHub Pages 直接部署。

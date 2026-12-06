@@ -1,16 +1,104 @@
 (() => {
   const KEY = 'house-tracker-v1';
+  const REMOTE = 'https://api.github.com/repos/ctselin/house-tracker-data/contents/houses.json';
   const $ = (s) => document.querySelector(s);
-  let houses = load();
+  let all = load(); // includes deleted tombstones
+  let houses = all.filter((h) => !h.deleted);
   let filter = 'all';
   let editingId = null;
+  let token = localStorage.getItem('ht-token') || '';
+  let me = localStorage.getItem('ht-me') || '';
 
   // ---------- storage ----------
   function load() {
     try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(houses)); render(); }
+  function saveLocal() {
+    localStorage.setItem(KEY, JSON.stringify(all));
+    houses = all.filter((h) => !h.deleted);
+    render();
+  }
+  function save() { saveLocal(); queueSync(); }
+  function touch(h) { h.updated = Date.now(); if (me) h.by = me; }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  // ---------- GitHub sync ----------
+  const utf8ToB64 = (s) => {
+    const bytes = new TextEncoder().encode(s);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  const b64ToUtf8 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+
+  let sha = null, syncing = false, again = false, syncTimer = null, lastSync = 0;
+
+  function setStatus(kind, text) {
+    const p = $('#syncPill');
+    p.className = 'sync-pill' + (kind === 'err' ? ' err' : '');
+    p.textContent = text;
+  }
+
+  async function api(method, body) {
+    const r = await fetch(REMOTE, {
+      method,
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (r.status === 401) throw new Error('金鑰錯誤或過期');
+    if (r.status === 403 || r.status === 404) throw new Error('金鑰沒有資料庫權限');
+    return r;
+  }
+
+  function merge(a, b) {
+    const map = new Map(a.map((h) => [h.id, h]));
+    for (const h of b) {
+      const cur = map.get(h.id);
+      if (!cur || (h.updated || 0) > (cur.updated || 0)) map.set(h.id, h);
+    }
+    return [...map.values()];
+  }
+
+  function queueSync() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 400); }
+
+  async function sync() {
+    if (!token) { setStatus('off', '📴 未連線'); return; }
+    if (syncing) { again = true; return; }
+    syncing = true;
+    setStatus('busy', '🔄 同步中');
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const r = await api('GET');
+        const j = await r.json();
+        sha = j.sha;
+        const remote = JSON.parse(b64ToUtf8(j.content) || '[]');
+        const merged = merge(remote, all);
+        const rmap = new Map(remote.map((h) => [h.id, h.updated || 0]));
+        const needPush = merged.some((h) => rmap.get(h.id) !== (h.updated || 0));
+        all = merged;
+        saveLocal();
+        if (!needPush) break;
+        const put = await api('PUT', {
+          message: `更新看房資料${me ? '（' + me + '）' : ''}`,
+          content: utf8ToB64(JSON.stringify(merged, null, 1)),
+          sha,
+        });
+        if (put.ok) { sha = (await put.json()).content.sha; break; }
+        if (put.status !== 409 && put.status !== 422) throw new Error('上傳失敗 ' + put.status);
+        // someone else saved at the same time: loop to re-fetch and merge
+      }
+      lastSync = Date.now();
+      setStatus('ok', '☁️ 已同步');
+    } catch (e) {
+      setStatus('err', '⚠️ ' + (e.message.includes('fetch') ? '離線' : e.message));
+    }
+    syncing = false;
+    if (again) { again = false; sync(); }
+  }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  setInterval(() => { if (!document.hidden && Date.now() - lastSync > 45000) sync(); }, 15000);
 
   // ---------- helpers ----------
   const num = (v) => (v === '' || v == null || isNaN(+v) ? null : +v);
@@ -80,8 +168,10 @@
 
     const main = $('#list');
     if (!houses.length) {
-      main.innerHTML = `<div class="empty">還沒有任何物件<br>按下方「＋ 新增」開始記錄<br><button class="wide" id="emptyDemo">或先載入範例資料看看</button></div>`;
-      $('#emptyDemo').onclick = loadDemo;
+      main.innerHTML = token
+        ? `<div class="empty">還沒有任何物件<br>按下方「＋ 新增」開始記錄</div>`
+        : `<div class="empty">還沒連上家庭資料<br><button class="wide primary" id="emptySetup">輸入家庭金鑰</button></div>`;
+      if (!token) $('#emptySetup').onclick = openMenu;
       return;
     }
     if (!list.length) { main.innerHTML = `<div class="empty">沒有符合的物件</div>`; return; }
@@ -127,6 +217,7 @@
         ${h.status !== 'visited' ? `<button data-act="visited">✅ 已看</button>` : ''}
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
       </div>
+      ${h.updated ? `<div class="by">最後修改：${h.by ? esc(h.by) + ' · ' : ''}${new Date(h.updated).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </article>`;
   }
 
@@ -137,8 +228,8 @@
     const h = houses.find((x) => x.id === id);
     if (!h) return;
     const act = btn.dataset.act;
-    if (act === 'fav') { h.fav = !h.fav; h.updated = Date.now(); save(); toast(h.fav ? '已加入喜歡 ❤️' : '已取消喜歡'); }
-    if (act === 'visited') { h.status = 'visited'; h.date = h.date || new Date().toISOString().slice(0, 10); h.updated = Date.now(); save(); toast('標記為已看'); }
+    if (act === 'fav') { h.fav = !h.fav; touch(h); save(); toast(h.fav ? '已加入喜歡 ❤️' : '已取消喜歡'); }
+    if (act === 'visited') { h.status = 'visited'; h.date = h.date || new Date().toISOString().slice(0, 10); touch(h); save(); toast('標記為已看'); }
     if (act === 'edit') openEdit(h);
   });
 
@@ -200,12 +291,12 @@
       pros: fd.get('pros').trim(),
       cons: fd.get('cons').trim(),
       notes: fd.get('notes').trim(),
-      updated: Date.now(),
     };
+    touch(data);
     if (editingId) {
-      Object.assign(houses.find((x) => x.id === editingId), data);
+      Object.assign(all.find((x) => x.id === editingId), data);
     } else {
-      houses.push({ id: uid(), created: Date.now(), ...data });
+      all.push({ id: uid(), created: Date.now(), ...data });
     }
     dlg.close();
     save();
@@ -214,7 +305,8 @@
   $('#cancelBtn').onclick = () => dlg.close();
   $('#delBtn').onclick = () => {
     if (!editingId || !confirm('確定刪除這個物件？')) return;
-    houses = houses.filter((x) => x.id !== editingId);
+    const h = all.find((x) => x.id === editingId);
+    h.deleted = true; touch(h);
     dlg.close(); save(); toast('已刪除');
   };
   $('#addBtn').onclick = () => openEdit(null);
@@ -264,48 +356,35 @@
   $('#compareBtn').onclick = () => { renderCompare(); $('#compare').classList.remove('hidden'); window.scrollTo(0, 0); };
   $('#closeCompare').onclick = () => $('#compare').classList.add('hidden');
 
-  // ---------- menu / share ----------
+
+  // ---------- settings menu ----------
   const menu = $('#menuDlg');
-  $('#menuBtn').onclick = () => menu.showModal();
+  const setup = $('#setupForm');
+  function openMenu() {
+    setup.me.value = me;
+    setup.token.value = token;
+    menu.showModal();
+  }
+  $('#menuBtn').onclick = openMenu;
+  $('#syncPill').onclick = () => (token ? sync() : openMenu());
   $('#closeMenu').onclick = () => menu.close();
-
-  const b64e = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const b64d = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
-
-  $('#shareBtn').onclick = async () => {
-    if (!houses.length) return toast('目前沒有資料可分享');
-    const url = location.origin + location.pathname + '#data=' + b64e(JSON.stringify(houses));
-    try {
-      if (navigator.share) await navigator.share({ title: '看房追蹤', text: '我們的看房清單，點開會自動匯入', url });
-      else { await navigator.clipboard.writeText(url); toast('分享連結已複製，貼給家人'); }
-    } catch {
-      try { await navigator.clipboard.writeText(url); toast('分享連結已複製'); } catch { prompt('複製這個連結：', url); }
-    }
+  setup.addEventListener('submit', (e) => {
+    e.preventDefault();
+    me = setup.me.value.trim();
+    token = setup.token.value.trim();
+    localStorage.setItem('ht-me', me);
+    localStorage.setItem('ht-token', token);
+    menu.close();
+    render();
+    sync();
+  });
+  $('#syncNowBtn').onclick = () => { menu.close(); sync(); };
+  $('#logoutBtn').onclick = () => {
+    if (!confirm('這支手機要登出家庭金鑰嗎？（GitHub 上的資料不會被刪）')) return;
+    token = '';
+    localStorage.removeItem('ht-token');
+    menu.close(); render(); sync();
   };
-
-  function mergeIn(incoming) {
-    if (!Array.isArray(incoming)) throw new Error('格式錯誤');
-    let added = 0, updated = 0;
-    for (const h of incoming) {
-      if (!h || !h.id) continue;
-      const cur = houses.find((x) => x.id === h.id);
-      if (!cur) { houses.push(h); added++; }
-      else if ((h.updated || 0) > (cur.updated || 0)) { Object.assign(cur, h); updated++; }
-    }
-    save();
-    toast(`匯入完成：新增 ${added}、更新 ${updated}`);
-  }
-
-  function checkHash() {
-    const m = location.hash.match(/#data=(.+)/);
-    if (!m) return;
-    try {
-      const incoming = JSON.parse(b64d(m[1]));
-      if (confirm(`收到 ${incoming.length} 筆看房資料，要合併到這支手機嗎？\n（同一筆以較新的修改為準）`)) mergeIn(incoming);
-    } catch { toast('分享連結格式有誤'); }
-    history.replaceState(null, '', location.pathname);
-  }
-
   $('#exportBtn').onclick = () => {
     const blob = new Blob([JSON.stringify(houses, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -314,30 +393,10 @@
     a.click();
     URL.revokeObjectURL(a.href);
   };
-  $('#importFile').onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try { mergeIn(JSON.parse(await f.text())); menu.close(); } catch { toast('檔案格式錯誤'); }
-    e.target.value = '';
-  };
-  $('#clearBtn').onclick = () => {
-    if (!confirm('確定清空這支手機上的所有看房資料？（建議先匯出備份）')) return;
-    houses = []; save(); menu.close(); toast('已清空');
-  };
 
-  function loadDemo() {
-    const now = Date.now();
-    const demo = [
-      { name: '範例｜大安森林公園旁 5F', address: '台北市大安區新生南路二段', price: 3280, size: 32.5, layout: '3/2/2', floor: '5F/12F', age: 18, parking: '平面', fee: 3500, status: 'visited', fav: true, rating: 5, who: '爸、媽', pros: '採光好、近捷運', cons: '總價偏高', date: '2026-11-28' },
-      { name: '範例｜新店碧潭景觀宅 12F', address: '新北市新店區北新路一段', price: 1880, size: 35.2, layout: '3/2/2', floor: '12F/21F', age: 8, parking: '機械', fee: 4200, status: 'visited', fav: true, rating: 4, who: '我', pros: '新、有河景', cons: '通勤較遠', date: '2026-11-30' },
-      { name: '範例｜板橋府中老公寓 3F', address: '新北市板橋區府中路', price: 1350, size: 28, layout: '3/1/1', floor: '3F/5F', age: 42, parking: '無', fee: 0, status: 'visited', fav: false, rating: 2, who: '全家', pros: '便宜、生活機能好', cons: '無電梯、老舊', date: '2026-12-01' },
-      { name: '範例｜中和環球附近 8F', address: '新北市中和區中山路三段', price: 1620, size: 30.1, layout: '2/2/1', floor: '8F/15F', age: 15, parking: '平面', fee: 2800, status: 'todo', fav: false, rating: 0, who: '', notes: '週六下午約看', date: '2026-12-07' },
-    ].map((h, i) => ({ id: 'demo' + i, created: now - i * 1000, updated: now, link: '', ...h }));
-    for (const d of demo) if (!houses.find((x) => x.id === d.id)) houses.push(d);
-    save(); menu.open && menu.close(); toast('已載入範例資料');
-  }
-  $('#demoBtn').onclick = loadDemo;
-
-  window.addEventListener('hashchange', checkHash);
-  render();
-  checkHash();
+  // drop sample data left over from the first version
+  all = all.filter((h) => !String(h.id).startsWith('demo'));
+  saveLocal();
+  sync();
+  if (!token) openMenu();
 })();
