@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>看房追蹤</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -32,7 +32,7 @@
     <option value="ppp">單價(扣車位) 低→高</option>
     <option value="inner">室內單價 低→高</option>
     <option value="share">公設比 低→高</option>
-    <option value="dist">離老家 近→遠</option>
+    <option value="mrt">離捷運 近→遠</option>
     <option value="size">坪數 大→小</option>
     <option value="rating">家庭評分 高→低</option>
   </select>
@@ -89,6 +89,12 @@
       <label>車位<input name="parking" placeholder="平面 / 機械 / 無"></label>
       <label>管理費（月）<input name="fee" type="number" inputmode="numeric"></label>
       <label>看房日期<input name="date" type="date"></label>
+      <label>最近捷運站<input name="mrtStation" placeholder="新北投"></label>
+      <label>步行（分鐘）<input name="mrtWalk" type="number" inputmode="numeric"></label>
+      <label>距離（公尺）<input name="mrtMeters" type="number" inputmode="numeric"></label>
+      <label>建商<input name="builder"></label>
+      <label>營造廠<input name="contractor"></label>
+      <label>建築師<input name="architect"></label>
     </div>
     <label>狀態
       <select name="status">
@@ -149,6 +155,6 @@
 <div id="toast" class="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

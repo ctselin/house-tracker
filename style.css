@@ -295,3 +295,12 @@ td.best { color: var(--brand); font-weight: 800; }
 .sc-btns button.on { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 700; }
 .sc-other { font-size: 13px; padding: 3px 0; }
 .sc-other b { background: #fbe3e7; color: #b02a43; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
+/* ---------- MRT + firms ---------- */
+.dist small { font-weight: 400; color: var(--muted); }
+.firms { margin: 4px 0 6px; background: #f6f4ef; border-radius: 9px; padding: 6px 10px; font-size: 13px; }
+.firms summary { cursor: pointer; line-height: 1.6; }
+.firms summary span { color: var(--muted); font-size: 12px; }
+.firm { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.firm p { margin: 3px 0 0; color: #444; line-height: 1.5; white-space: pre-wrap; }
+.firm.warn b { color: #c0392b; }
+.firm.good b { color: #1d7a3a; }

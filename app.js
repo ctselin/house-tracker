@@ -130,6 +130,24 @@
   const innerPpp = (h) => (netPrice(h) && h.inner ? netPrice(h) / h.inner : null); // 室內單價
   const sharePct = (h) => (h.inner && netSize(h) ? (1 - h.inner / netSize(h)) * 100 : null); // 公設比
   const HOME = { lat: 25.1231709, lng: 121.5026531, label: '老家・崇仁路一段159巷' };
+  const mrtText = (h) => {
+    if (!h.mrtStation) return '';
+    const st = h.mrtStation.endsWith('站') ? h.mrtStation : h.mrtStation + '站';
+    const parts = [h.mrtWalk != null && h.mrtWalk !== '' ? `步行 ${h.mrtWalk} 分` : '', h.mrtMeters ? `約 ${fmt(h.mrtMeters)} 公尺` : ''].filter(Boolean);
+    return `🚇 ${esc(st)}${h.mrtLine ? `<small>（${esc(h.mrtLine)}）</small>` : ''}${parts.length ? '・' + parts.join('・') : ''}`;
+  };
+  const mrtKey = (h) => (h.mrtWalk != null && h.mrtWalk !== '' ? +h.mrtWalk : h.mrtMeters ? h.mrtMeters / 80 : null);
+  const FIRMS = [['builder', '建商'], ['contractor', '營造廠'], ['architect', '建築師']];
+  function firmsHTML(h) {
+    const have = FIRMS.filter(([k]) => h[k]);
+    if (!have.length) return '';
+    const flag = (k) => (h[k + 'Flag'] === 'warn' ? '⚠️ ' : h[k + 'Flag'] === 'good' ? '👍 ' : '');
+    return `<details class="firms">
+      <summary>🏗️ ${have.map(([k, l]) => `<span>${l}</span> ${flag(k)}${esc(h[k])}`).join('　')}</summary>
+      ${have.map(([k, l]) => `<div class="firm ${h[k + 'Flag'] || ''}"><b>${l}：${flag(k)}${esc(h[k])}</b>${h[k + 'Info'] ? `<p>${esc(h[k + 'Info'])}</p>` : ''}</div>`).join('')}
+      ${h.researched ? `<div class="by">AI 查詢日期：${esc(h.researched)}</div>` : ''}
+    </details>`;
+  }
   const distKm = (h) => {
     if (h.lat == null || h.lng == null) return null;
     const R = 6371, rad = Math.PI / 180;
@@ -153,7 +171,7 @@
       if (['visited', 'todo', 'pass'].includes(filter) && h.status !== filter) return false;
       if (q) {
         const cm = comments.filter((c) => c.houseId === h.id).map((c) => c.by + ' ' + c.text);
-        const hay = [h.name, h.address, h.notes, h.pros, h.cons, h.who, h.layout, ...cm].join(' ').toLowerCase();
+        const hay = [h.name, h.address, h.notes, h.pros, h.cons, h.who, h.layout, h.mrtStation, h.builder, h.contractor, h.architect, ...cm].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -170,7 +188,7 @@
     else if (s === 'ppp') list.sort((a, b) => nullLast(a, b, ppp));
     else if (s === 'inner') list.sort((a, b) => nullLast(a, b, innerPpp));
     else if (s === 'share') list.sort((a, b) => nullLast(a, b, sharePct));
-    else if (s === 'dist') list.sort((a, b) => nullLast(a, b, distKm));
+    else if (s === 'mrt') list.sort((a, b) => nullLast(a, b, mrtKey));
     else if (s === 'size') list.sort((a, b) => nullLast(a, b, (h) => h.size, -1));
     else if (s === 'rating') list.sort((a, b) => nullLast(a, b, (h) => scoreOf(h.id).overall, -1));
     else list.sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -266,7 +284,7 @@
   }
 
   function cardHTML(h) {
-    const p = ppp(h), ip = innerPpp(h), d = distKm(h);
+    const p = ppp(h), ip = innerPpp(h), m = mrtText(h);
     const chips = [
       h.layout && `${esc(h.layout)} 房`,
       h.parking && `車位 ${esc(h.parking)}`,
@@ -281,17 +299,18 @@
         <button class="fav-btn ${h.fav ? 'on' : ''}" data-act="fav" aria-label="喜歡">❤️</button>
       </div>
       ${h.address ? `<a class="addr" href="${mapUrl}" target="_blank" rel="noopener">📍 ${esc(h.address)}</a>` : ''}
-      ${d != null ? `<div class="dist">🏡 距老家 ${fmt(d, 1)} 公里${h.approx ? '（大約位置）' : ''}</div>` : ''}
+      ${m ? `<div class="dist">${m}</div>` : ''}
       <div class="price-row">
         <span class="price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
         ${h.parkPrice ? `<span class="ppp">含車位 ${fmt(h.parkPrice)} 萬</span>` : ''}
       </div>
       ${statsHTML(h)}
-      ${scoreHTML(h)}
       ${p || ip ? `<div class="unit-row">
         ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice ? '（扣車位）' : ''}</span></div>` : ''}
         ${ip ? `<div><b>${fmt(ip, 1)}</b> 萬/坪<span>室內實際單價</span></div>` : ''}
       </div>` : ''}
+      ${firmsHTML(h)}
+      ${scoreHTML(h)}
       <div class="meta">
         <span class="chip status-${h.status}">${STATUS[h.status]}</span>
         ${h.date ? `<span class="chip">📅 ${esc(h.date)}</span>` : ''}
@@ -417,6 +436,12 @@
       parkPrice: num(fd.get('parkPrice')),
       parkSize: num(fd.get('parkSize')),
       inner: num(fd.get('inner')),
+      mrtStation: fd.get('mrtStation').trim(),
+      mrtWalk: num(fd.get('mrtWalk')),
+      mrtMeters: num(fd.get('mrtMeters')),
+      builder: fd.get('builder').trim(),
+      contractor: fd.get('contractor').trim(),
+      architect: fd.get('architect').trim(),
     };
     touch(data);
     let h;
@@ -540,7 +565,7 @@
       ['單價(扣車位)', ppp, 1, 'min'],
       ['室內單價', innerPpp, 1, 'min'],
       ['屋齡', (h) => h.age, 1, 'min'],
-      ['距老家km', distKm, 1, 'min'],
+      ['捷運步行(分)', mrtKey, 0, 'min'],
       ['管理費', (h) => h.fee, 0, 'min'],
       ['家庭評分', (h) => scoreOf(h.id).overall, 1, 'max'],
     ];
@@ -608,7 +633,7 @@
   }
 
   function popupHTML(h) {
-    const p = ppp(h), ip = innerPpp(h), sp = sharePct(h), d = distKm(h);
+    const p = ppp(h), ip = innerPpp(h), sp = sharePct(h), m = mrtText(h);
     return `<div class="pop">
       <b>${h.fav ? '❤️ ' : ''}${esc(h.name)}</b><br>
       <span class="pop-price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
@@ -616,7 +641,7 @@
       ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
       ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
       ${scoreOf(h.id).overall != null ? `⭐ 家庭評分 ${fmt(scoreOf(h.id).overall, 1)}/10<br>` : ''}
-      ${d != null ? `🏡 距老家 ${fmt(d, 1)} 公里${h.approx ? '（大約位置）' : ''}<br>` : ''}
+      ${m ? m + '<br>' : ''}${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
       <div class="pop-actions">
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
         <button data-move="${h.id}">📌 調整位置</button>
