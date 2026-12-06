@@ -297,10 +297,18 @@ td.best { color: var(--brand); font-weight: 800; }
 .sc-other b { background: #fbe3e7; color: #b02a43; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
 /* ---------- MRT + firms ---------- */
 .dist small { font-weight: 400; color: var(--muted); }
-.firms { margin: 4px 0 6px; background: #f6f4ef; border-radius: 9px; padding: 6px 10px; font-size: 13px; }
-.firms summary { cursor: pointer; line-height: 1.6; }
-.firms summary span { color: var(--muted); font-size: 12px; }
-.firm { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
-.firm p { margin: 3px 0 0; color: #444; line-height: 1.5; white-space: pre-wrap; }
-.firm.warn b { color: #c0392b; }
-.firm.good b { color: #1d7a3a; }
+.firms { margin: 8px 0; background: #f6f4ef; border: 1px solid #e6e0d2; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.firms-title { font-weight: 700; font-size: 13px; color: #6b5a3a; margin-bottom: 2px; }
+.firm { padding: 5px 0; border-top: 1px dashed #e0d9c8; }
+.firms-title + .firm { border-top: none; }
+.firm-name { font-size: 15px; font-weight: 700; }
+.firm-role { display: inline-block; font-size: 11px; font-weight: 600; color: #6b5a3a; background: #ebe3d0; border-radius: 5px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; }
+.firm p, .firms details p { margin: 2px 0 0; color: #555; line-height: 1.5; white-space: pre-wrap; }
+.firms details { margin-top: 4px; }
+.firms details summary { cursor: pointer; color: var(--brand); font-size: 13px; }
+.firms details p { margin-top: 6px; }
+.firm.warn .firm-name { color: #c0392b; }
+.empty-firms { color: #8a7a5a; }
+.empty-firms span { display: block; font-size: 12px; color: #aaa; }
+
+.firm.good .firm-name { color: #1d7a3a; }

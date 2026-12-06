@@ -140,13 +140,23 @@
   const FIRMS = [['builder', '建商'], ['contractor', '營造廠'], ['architect', '建築師']];
   function firmsHTML(h) {
     const have = FIRMS.filter(([k]) => h[k]);
-    if (!have.length) return '';
+    if (!have.length) {
+      return `<div class="firms empty-firms">🏗️ 建案背景：尚未查詢<span>（把物件網址貼給 AI 就會補上建商／營造廠／建築師）</span></div>`;
+    }
     const flag = (k) => (h[k + 'Flag'] === 'warn' ? '⚠️ ' : h[k + 'Flag'] === 'good' ? '👍 ' : '');
-    return `<details class="firms">
-      <summary>🏗️ ${have.map(([k, l]) => `<span>${l}</span> ${flag(k)}${esc(h[k])}`).join('　')}</summary>
-      ${have.map(([k, l]) => `<div class="firm ${h[k + 'Flag'] || ''}"><b>${l}：${flag(k)}${esc(h[k])}</b>${h[k + 'Info'] ? `<p>${esc(h[k + 'Info'])}</p>` : ''}</div>`).join('')}
+    const first = (s) => { const m = String(s).match(/^[^。]*。?/); return m ? m[0] : s; };
+    const hasMore = have.some(([k]) => h[k + 'Info'] && first(h[k + 'Info']) !== h[k + 'Info']);
+    return `<div class="firms">
+      <div class="firms-title">🏗️ 建案背景</div>
+      ${have.map(([k, l]) => `<div class="firm ${h[k + 'Flag'] || ''}">
+        <div class="firm-name"><span class="firm-role">${l}</span>${flag(k)}${esc(h[k])}</div>
+        ${h[k + 'Info'] ? `<p>${esc(first(h[k + 'Info']))}</p>` : ''}
+      </div>`).join('')}
+      ${hasMore ? `<details><summary>看 AI 查到的完整說明</summary>
+        ${have.filter(([k]) => h[k + 'Info']).map(([k, l]) => `<p><b>${l}：</b>${esc(h[k + 'Info'])}</p>`).join('')}
+      </details>` : ''}
       ${h.researched ? `<div class="by">AI 查詢日期：${esc(h.researched)}</div>` : ''}
-    </details>`;
+    </div>`;
   }
   const distKm = (h) => {
     if (h.lat == null || h.lng == null) return null;
