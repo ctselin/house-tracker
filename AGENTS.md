@@ -95,7 +95,7 @@ node tools/upsert.mjs get <id>
 ```
 - 更新既有物件時，只放這次查到或要改的欄位。腳本會自動保留家人的 ❤️、狀態、看房日期、留言和評分。
 - `status` 有三種：`todo` 待看、`visited` 已看、`pass` 不考慮（會從清單和地圖移除，只在「🗄️ 封存」分頁看得到；`prevStatus` 記住封存前的狀態，用來恢復）。
-- 不要寫家人自己的欄位（`fav`、`status`、`date`、`who`、`rating`），也不要寫 `type: "comment"` / `type: "score"` 的資料（那是家人的留言與評分）。
+- 不要寫家人自己的欄位（`fav`、`status`、`date`、`who`、`rating`），也不要寫 `type: "comment"` / `type: "score"` / `type: "photo"` 的資料（那是家人的留言、評分與照片）。
 
 ### 9. 回報給使用者
 用中文簡短整理一張表（網站沒有評分系統，不用提評分）：總價、建坪／室內坪、公設比、單價（扣車位）、室內單價、樓層、屋齡、最近捷運站與步行時間、建商／營造廠／建築師與一句話評語（有 ⚠️ 的要特別講），以及行情比較。最後提醒：網站重新整理就會看到。
@@ -106,6 +106,7 @@ node tools/upsert.mjs get <id>
 一個陣列，裡面混放三種資料，靠 `type` 分辨：
 - 房屋（沒有 `type`）：上面表格的欄位，加上 `created`、`updated`（毫秒時間）、`by`（誰改的）
 - 留言 `type: "comment"`：`houseId`、`text`、`by`、`created`
+- 照片 `type: "photo"`：`houseId`、`path`（大圖）、`thumb`（縮圖）、`by`、`created`。檔案在資料庫的 `photos/<房屋id>/<照片id>.jpg` 與 `_t.jpg`，由網站上傳時自動縮圖（大圖 1600px、縮圖 400px）。**AI 不要新增或刪除照片**。
 - 評分 `type: "score"`（**網站已停用評分，舊資料保留但不顯示，不要新增**）：`houseId`、`by`、`s`（`traffic` 交通、`life` 生活機能、`layout` 格局、`view` 採光視野、`build` 施工品質、`deco` 裝潢、`env` 社區環境，各 1–10）
 
 刪除不是真的刪，而是 `deleted: true`（讓各手機同步時知道它被刪了）。各手機用 `id` + `updated` 合併，較新的勝出。

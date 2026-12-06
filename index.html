@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>看房追蹤</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header class="top">
@@ -151,9 +151,17 @@
   <button class="wide" id="closeMenu">關閉</button>
 </dialog>
 
+<div id="lightbox" class="lightbox hidden">
+  <img id="lbImg" alt="">
+  <button class="lb-btn" id="lbClose" aria-label="關閉">✕</button>
+  <button class="lb-btn" id="lbPrev" aria-label="上一張">‹</button>
+  <button class="lb-btn" id="lbNext" aria-label="下一張">›</button>
+  <div class="lb-bar"><span id="lbInfo"></span><button id="lbDel">🗑️ 刪除</button></div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
   const $ = (s) => document.querySelector(s);
   let all = load(); // includes deleted tombstones
   let houses = [];
+  let photos = []; // 照片（type: 'photo'）
   let comments = []; // 家人留言：各自一筆，存在同一個陣列（type: 'comment'），同時留言不會互蓋
   let scores = []; // 家人評分：每人每間一筆（type: 'score'）
   const CATS = [
@@ -34,6 +35,7 @@
     localStorage.setItem(KEY, JSON.stringify(all));
     houses = all.filter((h) => !h.deleted && !h.type);
     comments = all.filter((c) => !c.deleted && c.type === 'comment').sort((a, b) => a.created - b.created);
+    photos = all.filter((p) => !p.deleted && p.type === 'photo').sort((a, b) => a.created - b.created);
     scores = all.filter((s) => !s.deleted && s.type === 'score');
     render();
     if (map && !$('#mapView').classList.contains('hidden')) drawMarkers();
@@ -72,7 +74,7 @@
   }
 
   function merge(a, b) {
-    const ok = (h) => h && h.id && (h.name || h.type === 'comment' || h.type === 'score');
+    const ok = (h) => h && h.id && (h.name || h.type);
     const map = new Map(a.filter(ok).map((h) => [h.id, h]));
     for (const h of b.filter(ok)) {
       const cur = map.get(h.id);
@@ -250,6 +252,7 @@
     if (!list.length) { main.innerHTML = `<div class="empty">沒有符合的物件</div>`; return; }
 
     main.innerHTML = list.map(cardHTML).join('');
+    hydratePhotos(main);
   }
 
   // 3/2/2 → 大字「3房」＋小字「2廳2衛」
@@ -341,6 +344,7 @@
         ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice ? '（扣車位）' : ''}</span></div>` : ''}
         ${ip ? `<div><b>${fmt(ip, 1)}</b> 萬/坪<span>室內實際單價</span></div>` : ''}
       </div>` : ''}
+      ${photosHTML(h)}
       ${commentsHTML(h)}
       ${h.pros ? `<div class="pc"><b>👍</b> ${esc(h.pros)}</div>` : ''}
       ${h.cons ? `<div class="pc"><b>👎</b> ${esc(h.cons)}</div>` : ''}
@@ -359,6 +363,11 @@
       ${h.updated ? `<div class="by">最後修改：${h.by ? esc(h.by) + ' · ' : ''}${new Date(h.updated).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </article>`;
   }
+
+  $('#list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ph]');
+    if (b) openLightbox(b.dataset.ph, +b.dataset.i);
+  });
 
   $('#list').addEventListener('focusout', () => {
     if (pendingRender) setTimeout(() => { if (pendingRender) render(); }, 300);
@@ -493,6 +502,180 @@
     toast('已儲存');
     if (h.address && h.lat == null) geocode(h);
   });
+
+  // ---------- photos ----------
+  // 照片存在私人資料庫 photos/<房屋id>/<照片id>.jpg（大圖 1600px）與 _t.jpg（縮圖 400px）
+  // 上傳前在手機上自動縮圖，不用手動處理
+  const DATA_API = 'https://api.github.com/repos/ctselin/house-tracker-data/contents/';
+  const photoURL = new Map(); // path -> blob URL（這次開網頁的記憶體快取）
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function ghFile(method, path, body, accept) {
+    return fetch(DATA_API + path.split('/').map(encodeURIComponent).join('/'), {
+      method,
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}`, Accept: accept || 'application/vnd.github+json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+  async function loadPhoto(path) {
+    if (photoURL.has(path)) return photoURL.get(path);
+    const cache = 'caches' in window ? await caches.open('ht-photos').catch(() => null) : null;
+    const key = location.origin + '/__photo/' + path;
+    let blob;
+    const hit = cache && (await cache.match(key));
+    if (hit) blob = await hit.blob();
+    else {
+      const r = await ghFile('GET', path, null, 'application/vnd.github.raw');
+      if (!r.ok) throw new Error('photo ' + r.status);
+      blob = await r.blob();
+      if (cache) cache.put(key, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })).catch(() => {});
+    }
+    const url = URL.createObjectURL(blob);
+    photoURL.set(path, url);
+    return url;
+  }
+  function fillImg(img) {
+    loadPhoto(img.dataset.photo)
+      .then((u) => { img.src = u; img.classList.add('ok'); })
+      .catch(() => img.classList.add('err'));
+  }
+  const io = 'IntersectionObserver' in window
+    ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); fillImg(e.target); } }), { rootMargin: '300px' })
+    : null;
+  function hydratePhotos(root) {
+    root.querySelectorAll('img[data-photo]:not([src])').forEach((img) => {
+      const u = photoURL.get(img.dataset.photo);
+      if (u) { img.src = u; img.classList.add('ok'); }
+      else if (io) io.observe(img);
+      else fillImg(img);
+    });
+  }
+
+  function photosHTML(h) {
+    const list = photos.filter((p) => p.houseId === h.id);
+    return `<div class="photos">
+      <div class="photo-strip">
+        ${list.map((p, i) => `<button type="button" class="ph" data-ph="${h.id}" data-i="${i}"><img data-photo="${esc(p.thumb || p.path)}" alt=""></button>`).join('')}
+        <label class="ph-add">📷<span>${list.length ? '加照片' : '上傳照片'}</span><input type="file" accept="image/*" multiple data-upload="${h.id}" hidden></label>
+      </div>
+    </div>`;
+  }
+
+  // 自動縮圖：最長邊縮到 max px，轉成 JPEG
+  async function shrink(file, max, quality) {
+    let src;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch {
+      src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+    }
+    const w0 = src.width, h0 = src.height, s = Math.min(1, max / Math.max(w0, h0));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w0 * s); c.height = Math.round(h0 * s);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('縮圖失敗'))), 'image/jpeg', quality));
+  }
+  const blobB64 = (b) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = rej;
+    r.readAsDataURL(b);
+  });
+  async function putFile(path, blob, message) {
+    const content = await blobB64(blob);
+    for (let i = 0; i < 5; i++) {
+      const r = await ghFile('PUT', path, { message, content });
+      if (r.ok) return;
+      if (r.status === 401) throw new Error('金鑰錯誤');
+      if (r.status === 403 || r.status === 404) throw new Error('金鑰沒有權限');
+      await sleep(700 * (i + 1)); // 家人同時上傳時 GitHub 會回 409，稍等重試
+    }
+    throw new Error('上傳失敗，請再試一次');
+  }
+  let uploading = false;
+  async function uploadPhotos(hid, files) {
+    if (!token) { toast('要先輸入家庭金鑰才能上傳照片'); return; }
+    if (!askName()) return;
+    const list = [...files].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
+    if (!list.length) return;
+    if (uploading) { toast('上一批照片還在上傳中'); return; }
+    uploading = true;
+    let done = 0;
+    for (const f of list) {
+      toast(`上傳照片 ${done + 1}/${list.length}…`);
+      try {
+        const id = uid();
+        const big = await shrink(f, 1600, 0.82);
+        const small = await shrink(f, 400, 0.7);
+        const base = `photos/${hid}/${id}`;
+        await putFile(base + '.jpg', big, `照片：${hid}`);
+        await putFile(base + '_t.jpg', small, `縮圖：${hid}`);
+        photoURL.set(base + '.jpg', URL.createObjectURL(big));
+        photoURL.set(base + '_t.jpg', URL.createObjectURL(small));
+        const p = { id: 'ph_' + id, type: 'photo', houseId: hid, path: base + '.jpg', thumb: base + '_t.jpg', created: Date.now(), kb: Math.round(big.size / 1024) };
+        touch(p);
+        all.push(p);
+        save();
+        done++;
+      } catch (e) {
+        toast(`第 ${done + 1} 張上傳失敗：${e.message}`);
+        await sleep(1500);
+      }
+    }
+    uploading = false;
+    if (done) toast(`已上傳 ${done} 張照片 📷`);
+  }
+  $('#list').addEventListener('change', (e) => {
+    const inp = e.target.closest('input[data-upload]');
+    if (inp && inp.files.length) uploadPhotos(inp.dataset.upload, inp.files);
+  });
+
+  // ---------- photo viewer ----------
+  let lbList = [], lbIdx = 0;
+  function openLightbox(hid, i) {
+    lbList = photos.filter((p) => p.houseId === hid);
+    if (!lbList.length) return;
+    lbIdx = i;
+    $('#lightbox').classList.remove('hidden');
+    showLb();
+  }
+  function showLb() {
+    const p = lbList[lbIdx];
+    if (!p) { closeLb(); return; }
+    const img = $('#lbImg');
+    img.src = photoURL.get(p.path) || photoURL.get(p.thumb) || '';
+    if (!photoURL.has(p.path)) loadPhoto(p.path).then((u) => { if (lbList[lbIdx] === p) img.src = u; }).catch(() => {});
+    $('#lbInfo').textContent = `${lbIdx + 1} / ${lbList.length}${p.by ? '・' + p.by : ''}・${shortTime(p.created)}`;
+    $('#lbPrev').style.visibility = lbIdx > 0 ? 'visible' : 'hidden';
+    $('#lbNext').style.visibility = lbIdx < lbList.length - 1 ? 'visible' : 'hidden';
+  }
+  function closeLb() { $('#lightbox').classList.add('hidden'); $('#lbImg').removeAttribute('src'); }
+  $('#lbClose').onclick = closeLb;
+  $('#lbPrev').onclick = () => { if (lbIdx > 0) { lbIdx--; showLb(); } };
+  $('#lbNext').onclick = () => { if (lbIdx < lbList.length - 1) { lbIdx++; showLb(); } };
+  let tx = null;
+  $('#lightbox').addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; }, { passive: true });
+  $('#lightbox').addEventListener('touchend', (e) => {
+    if (tx == null) return;
+    const dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (dx > 50) $('#lbPrev').click(); else if (dx < -50) $('#lbNext').click();
+  });
+  $('#lbDel').onclick = async () => {
+    const p = lbList[lbIdx];
+    if (!p || !confirm('刪除這張照片？')) return;
+    const rec = all.find((x) => x.id === p.id);
+    if (rec) { rec.deleted = true; touch(rec); save(); }
+    lbList.splice(lbIdx, 1);
+    if (lbIdx >= lbList.length) lbIdx = lbList.length - 1;
+    if (lbList.length) showLb(); else closeLb();
+    toast('照片已刪除');
+    // 順手把檔案也刪掉，省空間（失敗也沒關係）
+    for (const path of [p.path, p.thumb]) {
+      try {
+        const r = await ghFile('GET', path);
+        if (r.ok) { const j = await r.json(); await ghFile('DELETE', path, { message: '刪除照片', sha: j.sha }); }
+      } catch {}
+    }
+  };
 
   // ---------- family scores ----------
   const scoreDlg = $('#scoreDlg');
@@ -786,7 +969,7 @@
   };
 
   // drop sample data left over from the first version
-  all = all.filter((h) => h && h.id && (h.name || h.type === 'comment' || h.type === 'score') && !String(h.id).startsWith('demo'));
+  all = all.filter((h) => h && h.id && (h.name || h.type) && !String(h.id).startsWith('demo'));
   saveLocal();
   sync();
   if (!token) openMenu();
