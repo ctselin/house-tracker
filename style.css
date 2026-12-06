@@ -329,3 +329,11 @@ td.best { color: var(--brand); font-weight: 800; }
 
 .stat b.sm { font-size: 14px; }
 .stat { min-width: 0; }
+
+/* ---------- 了解更多 ---------- */
+.more { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 13px; background: #fff; }
+.more summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+.more summary span { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.more-text { margin-top: 6px; color: #444; line-height: 1.55; white-space: pre-wrap; }
+.more-src { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.more-src a { background: var(--brand-light); color: var(--brand); text-decoration: none; border-radius: 999px; padding: 4px 10px; font-size: 12px; }

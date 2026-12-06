@@ -304,6 +304,17 @@
     </div>`;
   }
 
+  // 了解更多：細節文字＋資料來源連結（AI 查的行情、坪數細項等）
+  function moreHTML(h) {
+    const src = Array.isArray(h.sources) ? h.sources.filter((s) => s && s.url && /^https?:\/\//.test(s.url)) : [];
+    if (!h.more && !src.length) return '';
+    return `<details class="more">
+      <summary>📖 了解更多${src.length ? `<span>${src.length} 個資料來源</span>` : ''}</summary>
+      ${h.more ? `<div class="more-text">${esc(h.more)}</div>` : ''}
+      ${src.length ? `<div class="more-src">${src.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">🔗 ${esc(s.name || s.url)}</a>`).join('')}</div>` : ''}
+    </details>`;
+  }
+
   function cardHTML(h) {
     const p = ppp(h), ip = innerPpp(h), m = mrtText(h);
     const stars = h.rating ? `<span class="stars-view">${'★'.repeat(h.rating)}${'☆'.repeat(5 - h.rating)}</span>` : '';
@@ -337,6 +348,7 @@
       ${h.notes ? (h.notes.length > 40
         ? `<details class="pc notes"><summary><b>📝</b> ${esc(h.notes.slice(0, 28))}…</summary>${esc(h.notes)}</details>`
         : `<div class="pc"><b>📝</b> ${esc(h.notes)}</div>`) : ''}
+      ${moreHTML(h)}
       ${commentsHTML(h)}
       <div class="card-actions">
         <button data-act="edit">✏️ 編輯</button>
