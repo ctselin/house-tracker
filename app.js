@@ -177,8 +177,10 @@
   function visible() {
     const q = $('#search').value.trim().toLowerCase();
     let list = houses.filter((h) => {
+      if (filter === 'pass') { if (h.status !== 'pass') return false; }
+      else if (h.status === 'pass') return false; // 不考慮的只在「封存」看得到
       if (filter === 'fav' && !h.fav) return false;
-      if (['visited', 'todo', 'pass'].includes(filter) && h.status !== filter) return false;
+      if (['visited', 'todo'].includes(filter) && h.status !== filter) return false;
       if (q) {
         const cm = comments.filter((c) => c.houseId === h.id).map((c) => c.by + ' ' + c.text);
         const hay = [h.name, h.address, h.notes, h.pros, h.cons, h.who, h.layout, h.mrtStation, h.builder, h.contractor, h.architect, ...cm].join(' ').toLowerCase();
@@ -213,8 +215,8 @@
     pendingRender = false;
     // tab counts
     const counts = {
-      all: houses.length,
-      fav: houses.filter((h) => h.fav).length,
+      all: houses.filter((h) => h.status !== 'pass').length,
+      fav: houses.filter((h) => h.fav && h.status !== 'pass').length,
       visited: houses.filter((h) => h.status === 'visited').length,
       todo: houses.filter((h) => h.status === 'todo').length,
       pass: houses.filter((h) => h.status === 'pass').length,
@@ -333,10 +335,11 @@
       ${commentsHTML(h)}
       <div class="card-actions">
         <button data-act="edit">✏️ 編輯</button>
-        <button data-act="map">🗺️ 地圖</button>
-        ${h.status !== 'visited' ? `<button data-act="visited">✅ 已看</button>` : ''}
+        ${h.status !== 'pass' ? `<button data-act="map">🗺️ 地圖</button>` : ''}
+        ${h.status === 'pass' ? `<button data-act="restore" class="restore">↩️ 恢復追蹤</button>` : h.status !== 'visited' ? `<button data-act="visited">✅ 已看</button>` : ''}
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
       </div>
+      ${h.status !== 'pass' ? `<button class="archive-btn" data-act="archive">🗄️ 不考慮，移到封存</button>` : ''}
       ${h.updated ? `<div class="by">最後修改：${h.by ? esc(h.by) + ' · ' : ''}${new Date(h.updated).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
     </article>`;
   }
@@ -379,6 +382,12 @@
     if (!h) return;
     const act = btn.dataset.act;
     if (act === 'fav') { h.fav = !h.fav; touch(h); save(); toast(h.fav ? '已加入喜歡 ❤️' : '已取消喜歡'); }
+    if (act === 'archive') {
+      if (!confirm(`「${h.name}」不考慮了？
+會從清單和地圖移除，之後可在「🗄️ 封存」找到或恢復。`)) return;
+      h.prevStatus = h.status; h.status = 'pass'; touch(h); save(); toast('已移到封存');
+    }
+    if (act === 'restore') { h.status = h.prevStatus && h.prevStatus !== 'pass' ? h.prevStatus : (h.date ? 'visited' : 'todo'); touch(h); save(); toast('已恢復追蹤'); }
     if (act === 'visited') { h.status = 'visited'; h.date = h.date || new Date().toISOString().slice(0, 10); touch(h); save(); toast('標記為已看'); }
     if (act === 'edit') openEdit(h);
     if (act === 'map') openMap(h.id);
@@ -636,7 +645,7 @@
   }
 
   function fitAll() {
-    const pts = visible().filter((h) => h.lat != null).map((h) => [h.lat, h.lng]);
+    const pts = visible().filter((h) => h.lat != null && h.status !== 'pass').map((h) => [h.lat, h.lng]);
     pts.push([HOME.lat, HOME.lng]);
     if (pts.length === 1) map.setView(pts[0], 15);
     else map.fitBounds(pts, { paddingTopLeft: [50, 130], paddingBottomRight: [70, 130], maxZoom: 16 });
@@ -662,7 +671,7 @@
   function drawMarkers() {
     if (!map) return;
     layer.clearLayers(); markers.clear();
-    const list = visible();
+    const list = (filter === 'pass' ? houses.filter((h) => h.status !== 'pass') : visible()).filter((h) => h.status !== 'pass');
     for (const h of list) {
       if (h.lat == null) continue;
       const cls = `pin st-${h.status}${h.fav ? ' fav' : ''}${h.approx ? ' approx' : ''}`;

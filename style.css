@@ -312,3 +312,12 @@ td.best { color: var(--brand); font-weight: 800; }
 .empty-firms span { display: block; font-size: 12px; color: #aaa; }
 
 .firm.good .firm-name { color: #1d7a3a; }
+
+/* ---------- archive ---------- */
+.tabs .archive-tab { margin-left: auto; color: var(--muted); border-style: dashed; }
+.tabs .archive-tab.active { background: #777; border-color: #777; color: #fff; border-style: solid; }
+.card.st-pass { opacity: 1; background: #f3f3f1; }
+.archive-btn {
+  display: block; margin: 8px auto 0; border: none; background: none; color: #999; font-size: 13px; cursor: pointer; padding: 4px 8px;
+}
+.card-actions .restore { background: var(--brand-light); color: var(--brand); border-color: #b9dcd0; font-weight: 700; }

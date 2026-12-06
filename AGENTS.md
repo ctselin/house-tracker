@@ -83,6 +83,7 @@ node tools/upsert.mjs put <檔案路徑>
 node tools/upsert.mjs get <id>
 ```
 - 更新既有物件時，只放這次查到或要改的欄位。腳本會自動保留家人的 ❤️、狀態、看房日期、留言和評分。
+- `status` 有三種：`todo` 待看、`visited` 已看、`pass` 不考慮（會從清單和地圖移除，只在「🗄️ 封存」分頁看得到；`prevStatus` 記住封存前的狀態，用來恢復）。
 - 不要寫家人自己的欄位（`fav`、`status`、`date`、`who`、`rating`），也不要寫 `type: "comment"` / `type: "score"` 的資料（那是家人的留言與評分）。
 
 ### 9. 回報給使用者
