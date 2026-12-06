@@ -180,7 +180,7 @@ td.best { color: var(--brand); font-weight: 800; }
 
 /* ---------- key stats ---------- */
 .dist { color: var(--brand); font-size: 13px; margin-top: 3px; font-weight: 600; }
-.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 8px 0 6px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0 6px; }
 .stat {
   background: #f4f6f5; border-radius: 9px; padding: 6px 2px 5px; text-align: center;
   display: flex; flex-direction: column; line-height: 1.15;
@@ -326,3 +326,6 @@ td.best { color: var(--brand); font-weight: 800; }
 .pc.notes summary { cursor: pointer; list-style: none; }
 .pc.notes summary::-webkit-details-marker { display: none; }
 .pc.notes[open] summary { display: none; }
+
+.stat b.sm { font-size: 14px; }
+.stat { min-width: 0; }

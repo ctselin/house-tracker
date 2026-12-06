@@ -252,16 +252,25 @@
     main.innerHTML = list.map(cardHTML).join('');
   }
 
+  // 3/2/2 → 大字「3房」＋小字「2廳2衛」
+  function layoutCell(l) {
+    const m = String(l || '').match(/^(\d+)\D+(\d+)\D+(\d+)/);
+    if (m) return [`${m[2]}廳${m[3]}衛`, `${m[1]}房`, ''];
+    return ['格局', l ? esc(l) : null, ''];
+  }
   function statsHTML(h) {
     const sp = sharePct(h);
     const cells = [
       ['建坪', h.size ? fmt(h.size, 2) : null, ''],
       ['室內', h.inner ? fmt(h.inner, 2) : null, 'hl'],
       ['公設', sp != null ? fmt(sp, 1) + '%' : null, sp == null ? '' : sp > 35 ? 'bad' : sp < 30 ? 'good' : 'hl'],
+      layoutCell(h.layout),
       ['樓層', h.floor ? esc(h.floor) : null, ''],
-      ['屋齡', h.age != null && h.age !== '' ? esc(h.age) : null, ''],
+      ['屋齡', h.age != null && h.age !== '' ? esc(h.age) + '年' : null, ''],
+      ['車位', h.parking ? esc(h.parking) : null, ''],
+      ['管理費/月', h.fee != null && h.fee !== '' ? (h.fee ? fmt(h.fee) : '無') : null, ''],
     ];
-    return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${v == null ? 'na' : c}"><b>${v ?? '—'}</b><span>${k}</span></div>`).join('')}</div>`;
+    return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${v == null ? 'na' : c}"><b class="${v && String(v).replace(/<[^>]+>/g, '').length > 4 ? 'sm' : ''}">${v ?? '—'}</b><span>${k}</span></div>`).join('')}</div>`;
   }
 
   const shortTime = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -297,11 +306,6 @@
 
   function cardHTML(h) {
     const p = ppp(h), ip = innerPpp(h), m = mrtText(h);
-    const chips = [
-      h.layout && `${esc(h.layout)} 房`,
-      h.parking && `車位 ${esc(h.parking)}`,
-      h.fee && `管理費 ${fmt(h.fee)}`,
-    ].filter(Boolean).map((c) => `<span class="chip">${c}</span>`).join('');
     const stars = h.rating ? `<span class="stars-view">${'★'.repeat(h.rating)}${'☆'.repeat(5 - h.rating)}</span>` : '';
     const mapUrl = h.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(h.address)}` : '';
     return `
@@ -327,7 +331,6 @@
         <span class="chip status-${h.status}">${STATUS[h.status]}</span>
         ${h.date ? `<span class="chip">📅 ${esc(h.date)}</span>` : ''}
         ${h.who ? `<span class="chip">👤 ${esc(h.who)}</span>` : ''}
-        ${chips}
       </div>
       ${h.pros ? `<div class="pc"><b>👍</b> ${esc(h.pros)}</div>` : ''}
       ${h.cons ? `<div class="pc"><b>👎</b> ${esc(h.cons)}</div>` : ''}
