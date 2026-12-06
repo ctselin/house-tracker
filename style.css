@@ -321,3 +321,8 @@ td.best { color: var(--brand); font-weight: 800; }
   display: block; margin: 8px auto 0; border: none; background: none; color: #999; font-size: 13px; cursor: pointer; padding: 4px 8px;
 }
 .card-actions .restore { background: var(--brand-light); color: var(--brand); border-color: #b9dcd0; font-weight: 700; }
+
+.pc { color: #444; }
+.pc.notes summary { cursor: pointer; list-style: none; }
+.pc.notes summary::-webkit-details-marker { display: none; }
+.pc.notes[open] summary { display: none; }

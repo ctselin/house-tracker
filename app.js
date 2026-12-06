@@ -331,7 +331,9 @@
       </div>
       ${h.pros ? `<div class="pc"><b>👍</b> ${esc(h.pros)}</div>` : ''}
       ${h.cons ? `<div class="pc"><b>👎</b> ${esc(h.cons)}</div>` : ''}
-      ${h.notes ? `<div class="pc"><b>📝</b> ${esc(h.notes)}</div>` : ''}
+      ${h.notes ? (h.notes.length > 40
+        ? `<details class="pc notes"><summary><b>📝</b> ${esc(h.notes.slice(0, 28))}…</summary>${esc(h.notes)}</details>`
+        : `<div class="pc"><b>📝</b> ${esc(h.notes)}</div>`) : ''}
       ${commentsHTML(h)}
       <div class="card-actions">
         <button data-act="edit">✏️ 編輯</button>
