@@ -52,8 +52,9 @@
   }
 
   function merge(a, b) {
-    const map = new Map(a.map((h) => [h.id, h]));
-    for (const h of b) {
+    const ok = (h) => h && h.id && h.name;
+    const map = new Map(a.filter(ok).map((h) => [h.id, h]));
+    for (const h of b.filter(ok)) {
       const cur = map.get(h.id);
       if (!cur || (h.updated || 0) > (cur.updated || 0)) map.set(h.id, h);
     }
@@ -395,7 +396,7 @@
   };
 
   // drop sample data left over from the first version
-  all = all.filter((h) => !String(h.id).startsWith('demo'));
+  all = all.filter((h) => h && h.id && h.name && !String(h.id).startsWith('demo'));
   saveLocal();
   sync();
   if (!token) openMenu();
