@@ -340,3 +340,15 @@ td.best { color: var(--brand); font-weight: 800; }
 
 .meta-top { margin: 4px 0 2px; }
 .card .comments { margin-top: 8px; }
+
+/* ---------- map popup: status + go to card ---------- */
+.pop-status { display: flex; gap: 6px; margin-top: 6px; }
+.pop-status button {
+  flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px; font-size: 14px; cursor: pointer;
+}
+.pop-status button.on.visited { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 700; }
+.pop-status button.on.todo { background: #e5a50a; color: #fff; border-color: #e5a50a; font-weight: 700; }
+.pop-actions .pop-card { background: var(--brand-light); color: var(--brand); border-color: #b9dcd0; font-weight: 700; }
+.card { scroll-margin-top: 70px; }
+.card.flash { animation: flash 1.6s ease; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 4px #e5a50a; } 100% { box-shadow: 0 1px 3px rgba(0,0,0,.06); } }

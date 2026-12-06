@@ -675,9 +675,14 @@
       ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
       ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
       ${m ? m + '<br>' : ''}${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
+      <div class="pop-status">
+        <button data-setstatus="todo" data-id="${h.id}" class="${h.status === 'todo' ? 'on todo' : ''}">⏳ 待看</button>
+        <button data-setstatus="visited" data-id="${h.id}" class="${h.status === 'visited' ? 'on visited' : ''}">✅ 已看</button>
+      </div>
       <div class="pop-actions">
+        <button data-card="${h.id}" class="pop-card">📋 看卡片</button>
         ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
-        <button data-move="${h.id}">📌 調整位置</button>
+        <button data-move="${h.id}">📌 位置</button>
       </div>
     </div>`;
   }
@@ -710,7 +715,33 @@
   $('#mapView').addEventListener('click', (e) => {
     const mv = e.target.closest('[data-move],[data-place]');
     if (mv) startMove(mv.dataset.move || mv.dataset.place);
+    // 在地圖上直接改已看／待看
+    const st = e.target.closest('[data-setstatus]');
+    if (st) {
+      const h = all.find((x) => x.id === st.dataset.id);
+      if (!h || h.status === st.dataset.setstatus) return;
+      h.status = st.dataset.setstatus;
+      if (h.status === 'visited' && !h.date) h.date = new Date().toISOString().slice(0, 10);
+      touch(h); save();
+      toast(h.status === 'visited' ? '標記為已看' : '改回待看');
+      setTimeout(() => markers.get(h.id)?.openPopup(), 50);
+    }
+    // 跳到這間的卡片
+    const cd = e.target.closest('[data-card]');
+    if (cd) goToCard(cd.dataset.card);
   });
+
+  function goToCard(id) {
+    $('#mapView').classList.add('hidden');
+    movingId = null; $('#mapHint').classList.add('hidden');
+    $('#search').value = '';
+    if (!visible().some((x) => x.id === id)) filter = 'all';
+    render();
+    const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
   $('#mapBtn').onclick = () => openMap();
   $('#closeMap').onclick = () => { $('#mapView').classList.add('hidden'); movingId = null; $('#mapHint').classList.add('hidden'); };
   $('#homeBtn').onclick = () => map && map.setView([HOME.lat, HOME.lng], 16);
