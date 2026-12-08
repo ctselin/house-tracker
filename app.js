@@ -154,6 +154,35 @@
     if (p.length) return p.reduce((t, [, v]) => t + (+v || 0), 0);
     return h.fee != null && h.fee !== '' ? h.fee : null;
   };
+
+  // ---------- 月付試算（只存在記憶體，不存檔；重新打開就回到預設） ----------
+  const LOAN_DEFAULT = { disc: 90, downPct: 20, downAmt: null, rate: 2.2, years: 30, grace: 0 };
+  let loanCfg = { ...LOAN_DEFAULT };
+  const dealOverride = new Map(); // houseId → 成交價（萬），這次打開網頁才有效
+  const loanPlayed = () => dealOverride.size > 0 || Object.keys(LOAN_DEFAULT).some((k) => loanCfg[k] !== LOAN_DEFAULT[k]);
+  function loanCalc(h) {
+    if (!h.price) return null;
+    const deal = dealOverride.has(h.id) ? dealOverride.get(h.id) : h.price * loanCfg.disc / 100;
+    const down = Math.min(deal, loanCfg.downAmt != null ? loanCfg.downAmt : deal * loanCfg.downPct / 100);
+    const loan = Math.max(0, deal - down); // 萬
+    const r = loanCfg.rate / 1200, n = loanCfg.years * 12, g = Math.min(loanCfg.grace * 12, n - 12);
+    const P = loan * 10000;
+    const pay = r ? (P * r) / (1 - Math.pow(1 + r, -(n - g))) : P / (n - g); // 寬限期後本息平均攤還
+    const payGrace = g ? P * r : null; // 寬限期內只繳利息
+    const fee = feeTotal(h) || 0;
+    return { deal, disc: (deal / h.price) * 100, down, loan, loanPct: deal ? (loan / deal) * 100 : 0, pay, payGrace, fee, total: pay + fee, cash: down + deal * 0.03 };
+  }
+  const monthly = (h) => { const c = loanCalc(h); return c ? c.total : null; };
+  const wan = (yuan) => fmt(yuan / 10000, 1) + ' 萬';
+  const discText = (d) => { const x = Math.round(d * 10) / 10; return x >= 100 ? '原價' : (x % 10 === 0 ? x / 10 : x) + ' 折'; };
+  function loanRowHTML(h) {
+    const c = loanCalc(h);
+    if (!c) return '';
+    return `<button class="loan-row ${loanPlayed() ? 'played' : ''}" data-act="loan">
+      <span class="tag">試算 ›</span>💳 每月約 <b>${wan(c.total)}</b>${c.fee ? '<small>（含管理費）</small>' : ''}
+      <span>成交 ${fmt(c.deal)} 萬（${discText(c.disc)}）・自備 ${fmt(c.down)} 萬・貸 ${fmt(c.loanPct)}%・${loanCfg.rate}%・${loanCfg.years} 年${loanCfg.grace ? `・寬限 ${loanCfg.grace} 年` : ''}</span>
+    </button>`;
+  }
   const HOME = { lat: 25.1231709, lng: 121.5026531, label: '老家・崇仁路一段159巷' };
   const mrtText = (h) => {
     if (!h.mrtStation) return '';
@@ -227,6 +256,7 @@
     else if (s === 'share') list.sort((a, b) => nullLast(a, b, sharePct));
     else if (s === 'mrt') list.sort((a, b) => nullLast(a, b, mrtKey));
     else if (s === 'size') list.sort((a, b) => nullLast(a, b, (h) => h.size, -1));
+    else if (s === 'monthly') list.sort((a, b) => nullLast(a, b, monthly));
     else if (s === 'rating') list.sort((a, b) => nullLast(a, b, (h) => scoreOf(h.id).overall, -1));
     else list.sort((a, b) => (b.created || 0) - (a.created || 0));
     return list;
@@ -383,6 +413,7 @@
         ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice || h.parkSize ? '（不含車位）' : ''}</span></div>` : ''}
         ${ip ? `<div><b>${fmt(ip, 1)}</b> 萬/坪<span>室內實際單價</span></div>` : ''}
       </div>` : ''}
+      ${loanRowHTML(h)}
       ${photosHTML(h)}
       ${commentsHTML(h)}
       ${h.pros ? `<div class="pc"><b>👍</b> ${esc(h.pros)}</div>` : ''}
@@ -456,6 +487,7 @@
     if (act === 'edit') openEdit(h);
     if (act === 'map') openMap(h.id);
     if (act === 'score') openScore(h);
+    if (act === 'loan') openLoan(h);
   });
 
   document.querySelectorAll('#tabs button').forEach((b) =>
@@ -510,6 +542,57 @@
     form.fee.readOnly = feeParts(f).length > 0;
   }
   form.addEventListener('input', (e) => { if (e.target.name && e.target.type === 'number') formLive(); });
+
+  // ---------- 月付試算視窗 ----------
+  const loanDlg = $('#loanDlg'), lf = $('#loanForm');
+  let loanHouse = null;
+  const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+  function openLoan(h) {
+    loanHouse = h;
+    $('#loanName').textContent = h.name;
+    $('#loanAsk').textContent = `開價 ${fmt(h.price)} 萬${h.parkPrice ? `（含車位 ${fmt(h.parkPrice)} 萬）` : ''}`;
+    loanFill();
+    loanDlg.showModal();
+  }
+  function loanFill(skip) {
+    const h = loanHouse, c = loanCalc(h);
+    const set = (n, v) => { if (n !== skip) lf[n].value = v; };
+    const d = round(c.disc);
+    set('disc', d % 10 === 0 ? d / 10 : d);
+    set('deal', round(c.deal, 0));
+    set('downPct', round((c.down / c.deal) * 100));
+    set('downAmt', round(c.down, 0));
+    set('rate', loanCfg.rate);
+    set('years', loanCfg.years);
+    set('grace', loanCfg.grace);
+    $('#loanPctOut').textContent = fmt(c.loanPct, 1) + '%';
+    $('#loanAmtOut').textContent = fmt(c.loan) + ' 萬';
+    const yrsAfter = loanCfg.years - (c.payGrace != null ? loanCfg.grace : 0);
+    $('#loanResult').innerHTML = `
+      <div>每月總支出</div><div class="big">${wan(c.total)}</div>
+      <table>
+        ${c.payGrace != null ? `<tr><td>寬限期 ${loanCfg.grace} 年內房貸（只繳利息）</td><td>${wan(c.payGrace)}</td></tr>
+        <tr class="sub"><td>寬限期內每月總支出（含管理費）</td><td>${wan(c.payGrace + c.fee)}</td></tr>` : ''}
+        <tr><td>每月房貸${c.payGrace != null ? `（之後 ${yrsAfter} 年）` : ''}</td><td>${wan(c.pay)}</td></tr>
+        <tr><td>管理費</td><td>${c.fee ? fmt(c.fee) + ' 元' : '未填'}</td></tr>
+        <tr class="sub"><td>總利息（約）</td><td>${fmt(((c.payGrace || 0) * loanCfg.grace * 12 + c.pay * yrsAfter * 12 - c.loan * 10000) / 10000)} 萬</td></tr>
+        <tr><td>要準備的現金（自備款＋約 3% 稅費仲介費）</td><td>${fmt(c.cash)} 萬</td></tr>
+      </table>`;
+  }
+  lf.addEventListener('input', (e) => {
+    const n = e.target.name, v = num(e.target.value), h = loanHouse;
+    if (!n) return;
+    if (n === 'disc' && v > 0) dealOverride.set(h.id, h.price * (v <= 10 ? v * 10 : v) / 100);
+    if (n === 'deal' && v > 0) dealOverride.set(h.id, v);
+    if (n === 'downPct' && v != null) { loanCfg.downPct = Math.min(100, v); loanCfg.downAmt = null; }
+    if (n === 'downAmt' && v != null) loanCfg.downAmt = v;
+    if (n === 'rate' && v != null) loanCfg.rate = v;
+    if (n === 'years') loanCfg.years = +e.target.value;
+    if (n === 'grace') loanCfg.grace = +e.target.value;
+    loanFill(n);
+  });
+  $('#loanReset').onclick = () => { loanCfg = { ...LOAN_DEFAULT }; dealOverride.clear(); loanFill(); toast('已回到預設'); };
+  loanDlg.addEventListener('close', () => { loanHouse = null; render(); if (!$('#compare').classList.contains('hidden')) renderCompare(); });
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -839,6 +922,8 @@
 
     const cols = [
       ['總價(萬)', (h) => h.price, 0, 'min'],
+      ['預估成交(萬)', (h) => loanCalc(h)?.deal ?? null, 0, 'min'],
+      ['每月支出(萬)', (h) => (monthly(h) != null ? monthly(h) / 10000 : null), 1, 'min'],
       ['權狀', (h) => h.size, 2, 'max'],
       ['扣車位坪', netSize, 2, 'max'],
       ['室內坪', (h) => h.inner, 2, 'max'],
@@ -864,7 +949,7 @@
     </table></div></div>`;
 
     $('#compareBody').innerHTML = list.length
-      ? `<p class="hint" style="padding:10px 14px 0">${title}</p>` + bars('總價', (h) => h.price, '萬', 0) + bars('單價（扣車位）', ppp, '萬/坪', 1) + bars('室內實際單價', innerPpp, '萬/坪', 1) + bars('公設比', sharePct, '%', 1) + table
+      ? `<p class="hint" style="padding:10px 14px 0">${title}</p>` + bars('總價', (h) => h.price, '萬', 0) + bars('每月支出（試算）', (h) => (monthly(h) != null ? monthly(h) / 10000 : null), '萬', 1) + bars('單價（扣車位）', ppp, '萬/坪', 1) + bars('室內實際單價', innerPpp, '萬/坪', 1) + bars('公設比', sharePct, '%', 1) + table
       : '<div class="empty">還沒有可比較的物件</div>';
   }
   $('#compareBtn').onclick = () => { renderCompare(); $('#compare').classList.remove('hidden'); window.scrollTo(0, 0); };
@@ -996,7 +1081,7 @@
   $('#fitBtn').onclick = () => map && fitAll();
 
 
-  const APP_VERSION = 'v18';
+  const APP_VERSION = 'v19';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');

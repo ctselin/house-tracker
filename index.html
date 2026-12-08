@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>看房追蹤</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <header class="top">
@@ -34,6 +34,7 @@
     <option value="share">公設比 低→高</option>
     <option value="mrt">離捷運 近→遠</option>
     <option value="size">坪數 大→小</option>
+    <option value="monthly">每月支出 低→高</option>
   </select>
 </div>
 
@@ -156,6 +157,43 @@
 </dialog>
 
 <!-- Menu dialog -->
+<dialog id="loanDlg">
+  <form id="loanForm" method="dialog">
+    <h2>💳 月付試算</h2>
+    <p class="loan-name" id="loanName"></p>
+    <fieldset class="fs">
+      <legend>預估成交</legend>
+      <div class="grid2">
+        <label>折數（例：9 或 92）<input name="disc" type="number" inputmode="decimal" step="any"></label>
+        <label>成交價（萬）<input name="deal" type="number" inputmode="decimal" step="any"></label>
+      </div>
+      <p class="hint" id="loanAsk"></p>
+    </fieldset>
+    <fieldset class="fs">
+      <legend>自備款與貸款</legend>
+      <div class="grid2">
+        <label>自備款（%）<input name="downPct" type="number" inputmode="decimal" step="any"></label>
+        <label>自備款（萬）<input name="downAmt" type="number" inputmode="decimal" step="any"></label>
+        <label>貸款成數<output id="loanPctOut">—</output></label>
+        <label>貸款金額<output id="loanAmtOut">—</output></label>
+        <label>利率（年 %）<input name="rate" type="number" inputmode="decimal" step="any"></label>
+        <label>年限
+          <select name="years"><option value="20">20 年</option><option value="30">30 年</option><option value="40">40 年</option></select>
+        </label>
+        <label>寬限期（只繳利息）
+          <select name="grace"><option value="0">沒有</option><option value="1">1 年</option><option value="2">2 年</option><option value="3">3 年</option><option value="5">5 年</option></select>
+        </label>
+      </div>
+    </fieldset>
+    <div class="loan-result" id="loanResult"></div>
+    <p class="hint">只是試算，不會存檔，也不會影響家人。重新打開網頁就回到預設：9 折成交、自備 20%、貸 80%、利率 2.2%、30 年。</p>
+    <div class="dlg-actions">
+      <button type="button" id="loanReset">恢復預設</button>
+      <span class="spacer"></span>
+      <button type="submit" class="primary">關閉</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="menuDlg">
   <form id="setupForm" method="dialog">
     <h2>家庭共用設定</h2>
@@ -182,6 +220,6 @@
 <div id="toast" class="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
