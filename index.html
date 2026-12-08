@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>看房追蹤</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <header class="top">
@@ -78,15 +78,34 @@
     <label>地址<input name="address" placeholder="填了會自動放到地圖上"></label>
     <div class="grid2">
       <label>總價（萬）<input name="price" type="number" inputmode="decimal" step="any"></label>
-      <label>權狀坪數（建坪）<input name="size" type="number" inputmode="decimal" step="any"></label>
-      <label>室內坪數（主建物+陽台）<input name="inner" type="number" inputmode="decimal" step="any" placeholder="實際使用面積"></label>
       <label>車位價（萬）<input name="parkPrice" type="number" inputmode="decimal" step="any" placeholder="沒有就空白"></label>
-      <label>車位坪數<input name="parkSize" type="number" inputmode="decimal" step="any"></label>
+    </div>
+    <fieldset class="fs">
+      <legend>坪數（車位＋室內＋附屬＋公設＝權狀）</legend>
+      <div class="grid2">
+        <label>① 權狀坪數<input name="size" type="number" inputmode="decimal" step="any"></label>
+        <label>② 車位坪數<input name="parkSize" type="number" inputmode="decimal" step="any" placeholder="沒有就空白"></label>
+        <label>③ 室內坪數（主建物）<input name="inner" type="number" inputmode="decimal" step="any"></label>
+        <label>④ 附屬建物（陽台、雨遮）<input name="attach" type="number" inputmode="decimal" step="any"></label>
+        <label>⑤ 公設坪數（不含車位）<input name="common" type="number" inputmode="decimal" step="any"></label>
+        <label>權狀扣車位<output id="netSizeOut">—</output></label>
+      </div>
+      <p class="area-check" id="areaCheck"></p>
+    </fieldset>
+    <fieldset class="fs">
+      <legend>管理費（每月，元）</legend>
+      <div class="grid2">
+        <label>建物管理費<input name="feeBuilding" type="number" inputmode="numeric"></label>
+        <label>汽車管理費<input name="feeCar" type="number" inputmode="numeric" placeholder="沒有就空白"></label>
+        <label>機車管理費<input name="feeMoto" type="number" inputmode="numeric" placeholder="沒有就空白"></label>
+        <label>每月總管理費<input name="fee" type="number" inputmode="numeric" placeholder="自動加總"></label>
+      </div>
+    </fieldset>
+    <div class="grid2">
       <label>房 / 廳 / 衛<input name="layout" placeholder="3/2/2"></label>
       <label>樓層<input name="floor" placeholder="14/14"></label>
       <label>屋齡（年）<input name="age" type="number" inputmode="numeric"></label>
       <label>車位<input name="parking" placeholder="平面 / 機械 / 無"></label>
-      <label>管理費（月）<input name="fee" type="number" inputmode="numeric"></label>
       <label>看房日期<input name="date" type="date"></label>
       <label>最近捷運站<input name="mrtStation" placeholder="新北投"></label>
       <label>步行（分鐘）<input name="mrtWalk" type="number" inputmode="numeric"></label>
@@ -163,6 +182,6 @@
 <div id="toast" class="toast"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

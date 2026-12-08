@@ -130,7 +130,30 @@
   const netSize = (h) => (h.size ? h.size - (h.parkSize || 0) : null);
   const ppp = (h) => (netPrice(h) && netSize(h) ? netPrice(h) / netSize(h) : null); // 單價（扣車位）
   const innerPpp = (h) => (netPrice(h) && h.inner ? netPrice(h) / h.inner : null); // 室內單價
-  const sharePct = (h) => (h.inner && netSize(h) ? (1 - h.inner / netSize(h)) * 100 : null); // 公設比
+  // 公設比＝公設（不含車位）÷ 權狀扣車位；沒填公設就用 1 −（室內＋附屬）÷ 權狀扣車位
+  const sharePct = (h) => {
+    const n = netSize(h);
+    if (!n) return null;
+    if (h.common) return (h.common / n) * 100;
+    return h.inner ? (1 - (h.inner + (h.attach || 0)) / n) * 100 : null;
+  };
+  // 坪數檢查：車位＋室內＋附屬＋公設 應該等於權狀
+  const AREA_PARTS = [['inner', '室內'], ['attach', '附屬'], ['common', '公設'], ['parkSize', '車位']];
+  function areaCheck(h) {
+    const got = AREA_PARTS.filter(([k]) => h[k]);
+    if (!h.size || !got.length) return null;
+    const sum = got.reduce((t, [k]) => t + h[k], 0);
+    const diff = h.size - sum;
+    const missing = AREA_PARTS.filter(([k]) => !h[k] && !(k === 'parkSize' && !h.parkPrice) && !(k === 'attach')).map(([, l]) => l);
+    return { sum, diff, ok: Math.abs(diff) < 0.015, missing };
+  }
+  // 每月總管理費：有分項就加總，沒有就用填的總額
+  const feeParts = (h) => [['建物', h.feeBuilding], ['汽車', h.feeCar], ['機車', h.feeMoto]].filter(([, v]) => v != null && v !== '');
+  const feeTotal = (h) => {
+    const p = feeParts(h);
+    if (p.length) return p.reduce((t, [, v]) => t + (+v || 0), 0);
+    return h.fee != null && h.fee !== '' ? h.fee : null;
+  };
   const HOME = { lat: 25.1231709, lng: 121.5026531, label: '老家・崇仁路一段159巷' };
   const mrtText = (h) => {
     if (!h.mrtStation) return '';
@@ -262,18 +285,34 @@
     return ['格局', l ? esc(l) : null, ''];
   }
   function statsHTML(h) {
-    const sp = sharePct(h);
+    const sp = sharePct(h), ns = netSize(h), ft = feeTotal(h);
     const cells = [
-      ['建坪', h.size ? fmt(h.size, 2) : null, ''],
+      ['權狀', h.size ? fmt(h.size, 2) : null, ''],
+      ['扣車位', h.parkSize && ns ? fmt(ns, 2) : null, 'hl'],
       ['室內', h.inner ? fmt(h.inner, 2) : null, 'hl'],
-      ['公設', sp != null ? fmt(sp, 1) + '%' : null, sp == null ? '' : sp > 35 ? 'bad' : sp < 30 ? 'good' : 'hl'],
+      ['公設比', sp != null ? fmt(sp, 1) + '%' : null, sp == null ? '' : sp > 35 ? 'bad' : sp < 30 ? 'good' : 'hl'],
       layoutCell(h.layout),
       ['樓層', h.floor ? esc(h.floor) : null, ''],
       ['屋齡', h.age != null && h.age !== '' ? esc(h.age) + '年' : null, ''],
       ['車位', h.parking ? esc(h.parking) : null, ''],
-      ['管理費/月', h.fee != null && h.fee !== '' ? (h.fee ? fmt(h.fee) : '無') : null, ''],
     ];
-    return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${v == null ? 'na' : c}"><b class="${v && String(v).replace(/<[^>]+>/g, '').length > 4 ? 'sm' : ''}">${v ?? '—'}</b><span>${k}</span></div>`).join('')}</div>`;
+    return `<div class="stats">${cells.map(([k, v, c]) => `<div class="stat ${v == null ? 'na' : c}"><b class="${v && String(v).replace(/<[^>]+>/g, '').length > 4 ? 'sm' : ''}">${v ?? '—'}</b><span>${k}</span></div>`).join('')}</div>`
+      + areaHTML(h)
+      + (ft != null ? `<div class="fee-row">💰 管理費 <b>${ft ? fmt(ft) + ' 元/月' : '無'}</b>${feeParts(h).length ? `<span>${feeParts(h).map(([k, v]) => `${k} ${fmt(+v || 0)}`).join('＋')}</span>` : ''}</div>` : '');
+  }
+
+  // 坪數組成條：室內／附屬／公設／車位，加總對不上權狀就警告
+  function areaHTML(h) {
+    const c = areaCheck(h);
+    if (!c) return '';
+    const segs = AREA_PARTS.filter(([k]) => h[k]);
+    return `<div class="area">
+      <div class="area-bar">${segs.map(([k]) => `<i class="a-${k}" style="flex:${h[k]}"></i>`).join('')}</div>
+      <div class="area-legend">${AREA_PARTS.filter(([k]) => h[k] || k !== 'parkSize').map(([k, l]) => `<span><i class="a-${k}"></i>${l} <b>${h[k] ? fmt(h[k], 2) : '—'}</b></span>`).join('')}</div>
+      <div class="area-sum ${c.ok ? 'ok' : 'warn'}">${c.ok
+        ? `✓ 加總 ${fmt(c.sum, 2)} ＝ 權狀`
+        : `⚠️ 加總 ${fmt(c.sum, 2)}，和權狀差 ${fmt(Math.abs(c.diff), 2)} 坪${c.missing.length ? `（${c.missing.join('、')}未填）` : ''}`}</div>
+    </div>`;
   }
 
   const shortTime = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -341,7 +380,7 @@
       </div>
       ${statsHTML(h)}
       ${p || ip ? `<div class="unit-row">
-        ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice ? '（扣車位）' : ''}</span></div>` : ''}
+        ${p ? `<div><b>${fmt(p, 1)}</b> 萬/坪<span>單價${h.parkPrice || h.parkSize ? '（不含車位）' : ''}</span></div>` : ''}
         ${ip ? `<div><b>${fmt(ip, 1)}</b> 萬/坪<span>室內實際單價</span></div>` : ''}
       </div>` : ''}
       ${photosHTML(h)}
@@ -452,8 +491,25 @@
       else el.value = d[el.name] ?? '';
     }
     setStars(d.rating || 0);
+    formLive();
     dlg.showModal();
   }
+
+  // 表單即時：權狀扣車位、坪數加總檢查、管理費自動加總
+  function formLive() {
+    const v = (n) => num(form[n].value);
+    const d = { size: v('size'), parkSize: v('parkSize'), parkPrice: v('parkPrice'), inner: v('inner'), attach: v('attach'), common: v('common') };
+    const ns = netSize(d);
+    $('#netSizeOut').textContent = ns ? fmt(ns, 2) + ' 坪' : '—';
+    const c = areaCheck(d), el = $('#areaCheck');
+    el.className = 'area-check ' + (c ? (c.ok ? 'ok' : 'warn') : '');
+    el.textContent = !c ? '' : c.ok ? `✓ ②＋③＋④＋⑤ ＝ ${fmt(c.sum, 2)}，和權狀相符`
+      : `⚠️ ②＋③＋④＋⑤ ＝ ${fmt(c.sum, 2)}，和權狀${c.diff > 0 ? '還差' : '多了'} ${fmt(Math.abs(c.diff), 2)} 坪`;
+    const f = { feeBuilding: v('feeBuilding'), feeCar: v('feeCar'), feeMoto: v('feeMoto') };
+    if (feeParts(f).length) form.fee.value = feeTotal(f);
+    form.fee.readOnly = feeParts(f).length > 0;
+  }
+  form.addEventListener('input', (e) => { if (e.target.name && e.target.type === 'number') formLive(); });
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -480,6 +536,11 @@
       parkPrice: num(fd.get('parkPrice')),
       parkSize: num(fd.get('parkSize')),
       inner: num(fd.get('inner')),
+      attach: num(fd.get('attach')),
+      common: num(fd.get('common')),
+      feeBuilding: num(fd.get('feeBuilding')),
+      feeCar: num(fd.get('feeCar')),
+      feeMoto: num(fd.get('feeMoto')),
       mrtStation: fd.get('mrtStation').trim(),
       mrtWalk: num(fd.get('mrtWalk')),
       mrtMeters: num(fd.get('mrtMeters')),
@@ -487,6 +548,7 @@
       contractor: fd.get('contractor').trim(),
       architect: fd.get('architect').trim(),
     };
+    if (feeParts(data).length) data.fee = feeTotal(data);
     touch(data);
     let h;
     if (editingId) {
@@ -777,14 +839,17 @@
 
     const cols = [
       ['總價(萬)', (h) => h.price, 0, 'min'],
-      ['建坪', (h) => h.size, 2, 'max'],
+      ['權狀', (h) => h.size, 2, 'max'],
+      ['扣車位坪', netSize, 2, 'max'],
       ['室內坪', (h) => h.inner, 2, 'max'],
+      ['附屬', (h) => h.attach, 2, 'max'],
+      ['公設坪', (h) => h.common, 2, 'min'],
       ['公設%', sharePct, 1, 'min'],
       ['單價(扣車位)', ppp, 1, 'min'],
       ['室內單價', innerPpp, 1, 'min'],
       ['屋齡', (h) => h.age, 1, 'min'],
       ['捷運步行(分)', mrtKey, 0, 'min'],
-      ['管理費', (h) => h.fee, 0, 'min'],
+      ['管理費/月', feeTotal, 0, 'min'],
     ];
     const best = cols.map(([, f, , dir]) => {
       const v = list.map(f).filter((x) => x != null);
@@ -931,7 +996,7 @@
   $('#fitBtn').onclick = () => map && fitAll();
 
 
-  const APP_VERSION = 'v17';
+  const APP_VERSION = 'v18';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');
