@@ -376,6 +376,14 @@
     </div>`;
   }
 
+  function directListingURL(url, houseId) {
+    const listing = /^r591(\d+)$/.exec(houseId);
+    if (listing && /^https?:\/\/(?:591\.to|line-liff\.591\.com\.tw)(?:[/:?#]|$)/i.test(url)) {
+      return `https://sale.591.com.tw/home/house/detail/2/${listing[1]}.html`;
+    }
+    return url;
+  }
+
   // 了解更多：細節文字＋資料來源連結（AI 查的行情、坪數細項等）
   function moreHTML(h) {
     const src = Array.isArray(h.sources) ? h.sources.filter((s) => s && s.url && /^https?:\/\//.test(s.url)) : [];
@@ -427,7 +435,7 @@
         <button data-act="edit">✏️ 編輯</button>
         ${h.status !== 'pass' ? `<button data-act="map">🗺️ 地圖</button>` : ''}
         ${h.status === 'pass' ? `<button data-act="restore" class="restore">↩️ 恢復追蹤</button>` : h.status !== 'visited' ? `<button data-act="visited">✅ 已看</button>` : ''}
-        ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
+        ${h.link ? `<a href="${esc(directListingURL(h.link, h.id))}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
       </div>
       ${h.status !== 'pass' ? `<button class="archive-btn" data-act="archive">🗄️ 不考慮，移到封存</button>` : ''}
       ${h.updated ? `<div class="by">最後修改：${h.by ? esc(h.by) + ' · ' : ''}${new Date(h.updated).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
@@ -1014,7 +1022,7 @@
         <button data-setstatus="visited" data-id="${h.id}" class="${h.status === 'visited' ? 'on visited' : ''}">✅ 已看</button>
       </div>
       <div class="pop-actions">
-        ${h.link ? `<a href="${esc(h.link)}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
+        ${h.link ? `<a href="${esc(directListingURL(h.link, h.id))}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
         <button data-move="${h.id}">📌 位置</button>
       </div>
     </div>`;
