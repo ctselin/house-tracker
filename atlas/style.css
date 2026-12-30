@@ -104,6 +104,8 @@ body:has(#detail:not([hidden])) #legend:not(.small){display:none}
 #detail .near:hover{color:var(--blue)}
 .near span{overflow:hidden;text-overflow:ellipsis}
 .near strong{font-weight:600}
+#detail .homeRef{grid-template-columns:24px auto 1fr;color:#315891}
+.homeRef strong{text-align:right;white-space:normal;line-height:1.5}
 .near small{display:block;color:#00717b;font-size:13px;white-space:normal}
 .meta{color:var(--muted);font-size:13px;line-height:1.5;margin:.5rem 0;white-space:normal}
 #detail .foot{display:flex;gap:8px;border-top:1px solid var(--rule);padding-top:12px;margin-top:7px}

@@ -2,6 +2,7 @@ import {stages,stageKeys,unapproved,layerOf,sample,roadKey} from './transport.js
 import {layerKeys as keys,restoreLayers,serializeLayers,setStage,reconcileStages} from './rail-layers.js'
 import {isTransit,description,transitUI,searchTags} from './navigator.js'
 import {icon} from './icons.js'
+import {walkingEstimate} from './walk.js'
 import {load,renderer,contains} from './paint.js'
 const el=id=>document.getElementById(id), $$=s=>[...document.querySelectorAll(s)]
 const mobile=()=>matchMedia('(max-width:760px)').matches
@@ -247,13 +248,15 @@ function detail(){
   }
  }
  nearItems=near.map(a=>a[0])
+ const homeWalk=embedded?window.homeAtlas?.homeWalk?.(v.lat,v.lng):''
  el('detail').innerHTML=`<div class="between"><span class="meta">${esc(area)} · ${esc(v.kind||defs[v.type][0])}</span><button class="close" data-action="dismiss" aria-label="關閉資訊">${icon('close')}</button></div>
   <h2>${esc(title)}</h2><p class="more">${esc(desc)} ${v.url?link(v.url,'查看公告'):''}</p>
-  <div class="between"><strong style="font-size:14px">最近設施</strong><span class="meta">直線距離</span></div>
+  <div class="between"><strong style="font-size:14px">最近設施</strong><span class="meta">${homeWalk||nearItems.some(p=>p.forecast)?'步行估算與直線距離':'直線距離'}</span></div>
   ${near.map(([p,d],i)=>{
     const [,symbol,tone]=defs[layerOf(p)]
     const name=p.forecast?`興建中 · ${esc(p.code)} ${esc(p.name)}<small>${esc(p.forecast.text)}</small>`:esc(p.name)+(p.type==='ramps'?p.kind:i===0&&!p.name.endsWith('站')?'站':'')
-    return `<button class="near" data-near="${i}"><span style="color:${tone}">${icon(symbol)}</span><span>${name}</span><strong>${format(d)}</strong></button>`
+    const home=i===(nearItems[1]?.forecast?1:0)&&homeWalk?`<div class="near homeRef"><span style="color:#315891">${icon('pin')}</span><span>到老家</span><strong>${esc(homeWalk)}</strong></div>`:''
+    return `<button class="near" data-near="${i}"><span style="color:${tone}">${icon(symbol)}</span><span>${name}</span><strong>${p.forecast?walkingEstimate(d):format(d)}</strong></button>${home}`
   }).join('')}
   ${nearItems.some(p=>p.kind==='入口'||p.kind==='出口')?'<p class="meta">匝道距離量到主線交接處，實際車程依道路動線而定。</p>':''}
   <div class="filter" style="align-items:center;padding:7px 0"><span class="meta">半徑　</span>${[500,800,1000].map(n=>`<button data-radius="${n}" class="${S.radius===n?'active':''}">${n} m</button>`).join('')}</div>
@@ -330,7 +333,7 @@ function showDistance(){
 }
 function info(){
  const sourceList=(name,note,sources)=>`<h3>${esc(name)}</h3><p>${esc(note)}</p><div class="sources">${sources.map(a=>link(a.url,a.name)).join('')}</div>`
- modal('圖資說明',`<p>點地圖任一處可查看最近設施與半徑。距離按地圖代表點直線計算，未考慮河川、道路與實際步行動線。搜尋支援收錄的地名、站碼與經緯度。</p>
+ modal('圖資說明',`<p>點地圖查看最近設施。步行距離以直線距離的 1.3 倍估算，每分鐘步行 80 公尺，未考慮實際路口、河川或出入口。其他距離為直線距離。搜尋支援收錄的地名、站碼與經緯度。</p>
  ${sourceList('底圖與 48 個行政區','街道地圖採用 OpenStreetMap 的道路、綠地與水系。行政區界使用 114 年 3 月 18 日版簡化圖形。',[{name:'© OpenStreetMap contributors · ODbL 1.0',url:'https://www.openstreetmap.org/copyright'},{name:'Geofabrik 臺灣圖資',url:'https://download.geofabrik.de/asia/taiwan.html'},{name:'內政部國土測繪中心 · 鄉鎮市區界線',url:'https://data.gov.tw/dataset/7441'},{name:'政府資料開放授權條款第 1 版',url:'https://data.gov.tw/license'}])}
  ${D.sources.map(({note,sources},i)=>sourceList(['捷運與輕軌 · '+D.lines.length+' 組路線','重劃與開發 · '+D.zones.length+' 案',D.parks.length.toLocaleString()+' 處公園與 '+D.markets.length+' 處市場'][i],note,sources)).join('')}
  ${sourceList('高速公路、快速道路與匝道','使用 OpenStreetMap 主線、匝道單向連接及出口節點整理。限北北基及鄰近路段，含市區高架與快速幹道。點位為匯入或分流處，非導航入口，可能有遺漏。請依現場標誌通行。',D.roadSources)}
@@ -438,7 +441,8 @@ if(embedded){
   dismissSearch();closeDetail()
  }
  window.homeAtlas={
-  map,L,expand,clear,onPlace:null,
+  map,L,expand,clear,onPlace:null,homeWalk:null,
+  refreshHome(){if(S.choice&&!isTransit(S.choice.type))detail()},
   focus(lat,lng,z){clear();around([lat,lng],z)},
   padding(){
    const side=mobile()||document.body.classList.contains('folded')?0:el('panel').offsetWidth+22
@@ -446,7 +450,7 @@ if(embedded){
   },
   near(lat,lng){
    const [v,d]=nearest({lat,lng},stations)
-   return v?`興建中 · ${v.code} ${v.name} · 直線 ${format(d)} · ${v.forecast.text}`:''
+   return v?`興建中 · ${v.code} ${v.name} · ${walkingEstimate(d)} · ${v.forecast.text}`:''
   }
  }
  window.dispatchEvent(new Event('atlas-ready'))
