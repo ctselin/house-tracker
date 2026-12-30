@@ -119,9 +119,17 @@ const priority='台北車站 板橋 東門 大安 市政府 南港 西門 中山
 export function renderer(map,canvas,D,S){
  const c=canvas.getContext('2d')
  const transit=createPlot(D,S,c,world)
- let frame=0,hits=[],prev='',cache=document.createElement('canvas')
- const b=cache.getContext('2d')
- let z,w,h,s,tx,ty,ratio,blocked,coast
+ const cache=document.createElement('canvas')
+ // This dense street layer is only read back into the display canvas.
+ const b=cache.getContext('2d',{alpha:false,willReadFrequently:true})
+ let frame=0,settle=0,paused=false,hits=[],prev='',origin
+ let z,w,h,s,tx,ty,ratio,blocked,padX=0,padY=0
+ canvas.style.transformOrigin='0 0'
+ function resize(surface,width,height){
+  // Assigning even the same size resets a canvas and its backing store.
+  if(surface.width!==width)surface.width=width
+  if(surface.height!==height)surface.height=height
+ }
  const screen=([x,y])=>[x*s+tx,y*s+ty]
  const visible=(x,y,pad=15)=>x>=-pad&&y>=-pad&&x<=w+pad&&y<=h+pad
  const reset=ctx=>{ctx.setTransform(ratio,0,0,ratio,0,0);ctx.lineCap='round';ctx.lineJoin='round'}
@@ -137,7 +145,8 @@ export function renderer(map,canvas,D,S){
  function drawBase(){
   const id=[tx,ty,w,h,ratio,s].join('/')
   if(id===prev)return
-  prev=id;cache.width=canvas.width;cache.height=canvas.height
+  prev=id
+  resize(cache,canvas.width,canvas.height)
   reset(b);b.fillStyle='#e9e9e7';b.fillRect(0,0,w,h)
   proj(b)
   const size=Math.min(2.5,Math.max(.44,2**((z-12.65)*.39)))
@@ -163,12 +172,19 @@ export function renderer(map,canvas,D,S){
   frame=0;const m=map.getSize()
   // An embedded map is zero-sized while its parent shows the house list.
   if(!m.x||!m.y)return
-  w=m.x;h=m.y;z=map.getZoom();s=2**(z-18);ratio=Math.min(2,devicePixelRatio||1)
-  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){
-    canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)
-  }
-  const origin=map.latLngToContainerPoint([25,121])
-  tx=origin.x-offset[0]*s;ty=origin.y-offset[1]*s
+  // Draw a small margin for panning, included in the same pixel budget.
+  padX=Math.min(260,Math.ceil(m.x*.14))
+  padY=Math.min(160,Math.ceil(m.y*.14))
+  w=m.x+2*padX;h=m.y+2*padY;z=map.getZoom();s=2**(z-18)
+  canvas.style.left=-padX+'px';canvas.style.top=-padY+'px'
+  canvas.style.width=w+'px';canvas.style.height=h+'px'
+  // Bound both buffers on high-DPI and ultrawide displays. Map coordinates
+  // and hit targets stay in CSS pixels regardless of raster resolution.
+  ratio=Math.min(2,devicePixelRatio||1,4096/Math.max(w,h),Math.sqrt(4000000/(w*h)))
+  resize(canvas,Math.max(1,Math.floor(w*ratio)),Math.max(1,Math.floor(h*ratio)))
+  canvas.style.transform=''
+  origin=map.latLngToContainerPoint([25,121])
+  tx=origin.x+padX-offset[0]*s;ty=origin.y+padY-offset[1]*s
   reset(c);c.clearRect(0,0,w,h);blocked=[];hits=[]
   const opacity=k=>S.layers[k].on?S.layers[k].o/100:0
   if(opacity('base')){
@@ -318,6 +334,13 @@ export function renderer(map,canvas,D,S){
   }
  }
  function hit({x,y},p){
+   // Hit testing must use the current map coordinates, including just after zoom.
+   if(settle||frame){
+    clearTimeout(settle);settle=0
+    cancelAnimationFrame(frame)
+    paint()
+   }
+   x+=padX;y+=padY
    let best=Infinity,found
    for(const h of hits){
     const dx=Math.abs(h.x-x),dy=Math.abs(h.y-y),dist=Math.hypot(dx,dy)
@@ -327,6 +350,32 @@ export function renderer(map,canvas,D,S){
    if(!found&&S.layers.zones.on&&S.layers.zones.o)found=D.zones.find(v=>(!S.featured||v.featured)&&contains(v.geometry,p.lng,p.lat))
    return found
  }
- function draw(){if(!frame)frame=requestAnimationFrame(paint)}
- return {draw,hit,redrawBase(){prev='';draw()}}
+ function draw(){
+  clearTimeout(settle);settle=0
+  if(!paused&&!frame)frame=requestAnimationFrame(paint)
+ }
+ // Keep the previous raster aligned with Leaflet's moving marker pane.
+ // Repaint only after the gesture settles or the view leaves that raster.
+ function move(){
+  if(paused||frame)return
+  if(!origin)return draw()
+  const k=map.getZoomScale(map.getZoom(),z)
+  const next=map.latLngToContainerPoint([25,121])
+  const x=next.x+padX-k*(origin.x+padX),y=next.y+padY-k*(origin.y+padY)
+  if(k>2.5||x>padX||y>padY||x+k*w<w-padX||y+k*h<h-padY)return draw()
+  canvas.style.transform=`matrix(${k},0,0,${k},${x},${y})`
+  clearTimeout(settle)
+  settle=setTimeout(draw,120)
+ }
+ function suspend(){
+  paused=true
+  clearTimeout(settle);settle=0
+  cancelAnimationFrame(frame);frame=0
+  origin=null;prev='';hits=[]
+  canvas.style.transform=''
+  resize(canvas,0,0);resize(cache,0,0)
+ }
+ function redrawBase(){prev='';draw()}
+ for(const surface of [canvas,cache])surface.addEventListener('contextrestored',redrawBase)
+ return {draw,move,hit,redrawBase,suspend,resume(){paused=false;draw()}}
 }

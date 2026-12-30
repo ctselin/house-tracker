@@ -3,7 +3,7 @@ import {layerKeys as keys,restoreLayers,serializeLayers,setStage,reconcileStages
 import {isTransit,description,transitUI,searchTags} from './navigator.js'
 import {icon} from './icons.js'
 import {walkRoutes,walkText} from './walk.js?v=23'
-import {load,loadDetails,renderer,contains} from './paint.js?v=24'
+import {load,loadDetails,renderer,contains} from './paint.js?v=25'
 const el=id=>document.getElementById(id), $$=s=>[...document.querySelectorAll(s)]
 const mobile=()=>matchMedia('(max-width:760px)').matches
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -76,7 +76,9 @@ function scale(){
  el('scale').textContent=d>=1000?d/1000+' km':d+' m'
  el('scale').style.width=Math.max(38,d/m)+'px'
 }
-map.on('move resize zoom',()=>{painter.draw();scale()})
+map.on('move',painter.move)
+map.on('resize',painter.draw)
+map.on('zoom resize',scale)
 new ResizeObserver(()=>map.invalidateSize({pan:false})).observe(el('stage'))
 function tile(k){const [,name,tone,soft]=defs[k];return `<span class="tile" style="--tone:${tone};--soft:${soft}">${stages[k]?sample(k):icon(name)}</span>`}
 function sw(checked,title,attr){
@@ -480,6 +482,7 @@ if(embedded){
  }
  window.homeAtlas={
   map,L,expand,clear,onPlace:null,qiyan:null,
+  suspend:painter.suspend,resume:painter.resume,
   refreshHome(){if(S.choice&&!isTransit(S.choice.type))detail()},
   focus(lat,lng,z){clear();around([lat,lng],z)},
   padding(){

@@ -1151,7 +1151,7 @@
       $('#mapLoading span').textContent = '地圖載入時間較久，請檢查連線或重試。';
       $('#retryMap').hidden = false;
     }, 20000);
-    frame.src = 'atlas/index.html?embed=tracker&v=24';
+    frame.src = 'atlas/index.html?embed=tracker&v=25';
   }
   frame.addEventListener('load', () => {
     if (!frame.hasAttribute('src') || !frame.contentDocument || frame.contentDocument.URL === 'about:blank') return;
@@ -1174,6 +1174,7 @@
       doc.addEventListener('click', mapAction, true);
       $('#mapLoading').hidden = true;
       if (mapRequest) showMap();
+      else atlas.suspend();
     }
     if (frame.contentWindow.homeAtlas) ready();
     else frame.contentWindow.addEventListener('atlas-ready', ready, { once: true });
@@ -1188,6 +1189,7 @@
   }
   function showMap() {
     const { focusId, expand } = mapRequest;
+    atlas.resume();
     map.closePopup();
     atlas.clear();
     map.invalidateSize({ pan: false });
@@ -1207,6 +1209,7 @@
   function closeMap() {
     cancelMove();
     mapRequest = null;
+    atlas?.suspend();
     mapView.classList.add('hidden');
     map?.closePopup();
     if (['map', 'layers'].includes(new URLSearchParams(location.search).get('view'))) {
@@ -1356,7 +1359,7 @@
     map.closePopup(); atlas.clear(); fitAll();
   };
 
-  const APP_VERSION = 'v24';
+  const APP_VERSION = 'v25';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');
