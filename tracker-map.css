@@ -1,0 +1,53 @@
+/* Embedded map uses the atlas Leaflet instance, including its popup pane. */
+#map { background: transparent; z-index: 2; }
+#drawing { z-index: 1; }
+#map .leaflet-marker-pane, #map .leaflet-popup-pane {
+  --brand: #1f6f5c; --brand-light: #e6f2ee; --line: #e3e6e4; --fav: #e0435b; --text: #192337;
+}
+#map .leaflet-popup-content { margin: 20px 18px 14px; overflow-wrap: anywhere; }
+#map .leaflet-popup-content button { white-space: normal; }
+#map .leaflet-popup-content-wrapper { border-radius: 15px; }
+#map .leaflet-popup-close-button { font-size: 20px; }
+#map .pop-future { margin: 6px 0; font-size: 14px; color: #04626b; background: #ebf8f7; padding: 5px 8px; border-radius: 6px; }
+#map .pop-title { padding-right: 8px; line-height: 1.4; }
+.pin {
+  position: relative; display: inline-block; white-space: nowrap;
+  background: #e5a50a; color: #fff; font-weight: 800; font-size: 13px;
+  padding: 4px 8px; border-radius: 8px; border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35); transform: translateX(-50%); margin-left: 30px;
+}
+.pin::after {
+  content: ''; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%);
+  border: 6px solid transparent; border-top-color: inherit; border-top-color: #fff;
+}
+.pin.st-visited { background: var(--brand); }
+.pin.st-pass { background: #999; opacity: .75; }
+.pin.fav { background: var(--fav); }
+.pin.approx { border-style: dashed; }
+.home-pin {
+  display: inline-block; white-space: nowrap; background: #2b4c9b; color: #fff; font-weight: 800; font-size: 15px;
+  padding: 6px 12px; border-radius: 999px; border: 3px solid #ffd54a; box-shadow: 0 3px 10px rgba(0,0,0,.4);
+}
+.pop { font-size: 13px; line-height: 1.6; min-width: 190px; }
+.pop b { font-size: 15px; }
+.pop-price { font-size: 16px; font-weight: 800; color: var(--brand); }
+.pop-actions { display: flex; gap: 6px; margin-top: 6px; }
+.pop-actions a, .pop-actions button {
+  flex: 1; text-align: center; border: 1px solid var(--line); background: #fafaf8; border-radius: 8px;
+  padding: 5px; font-size: 13px; cursor: pointer; text-decoration: none; color: var(--text);
+}
+
+/* ---------- map popup: status + go to card ---------- */
+.pop-status { display: flex; gap: 6px; margin-top: 6px; }
+.pop-status button {
+  flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px; font-size: 14px; cursor: pointer;
+}
+.pop-status button.on.visited { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 700; }
+.pop-status button.on.todo { background: #e5a50a; color: #fff; border-color: #e5a50a; font-weight: 700; }
+.pop-actions .pop-card { background: var(--brand-light); color: var(--brand); border-color: #b9dcd0; font-weight: 700; }
+
+.pop-title { display: block; width: 100%; text-align: left; border: none; background: none; padding: 0; font-size: 15px; font-weight: 800; color: var(--text); cursor: pointer; }
+.pop-go {
+  display: block; width: 100%; margin: 6px 0 2px; border: none; border-radius: 8px; padding: 8px;
+  background: var(--brand); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer;
+}

@@ -398,7 +398,6 @@
   function cardHTML(h) {
     const p = ppp(h), ip = innerPpp(h), m = mrtText(h);
     const stars = h.rating ? `<span class="stars-view">${'★'.repeat(h.rating)}${'☆'.repeat(5 - h.rating)}</span>` : '';
-    const mapUrl = h.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(h.address)}` : '';
     return `
     <article class="card st-${h.status}" data-id="${h.id}">
       <div class="card-head">
@@ -410,7 +409,7 @@
         ${h.date ? `<span class="chip">📅 ${esc(h.date)}</span>` : ''}
         ${h.who ? `<span class="chip">👤 ${esc(h.who)}</span>` : ''}
       </div>
-      ${h.address ? `<a class="addr" href="${mapUrl}" target="_blank" rel="noopener">📍 ${esc(h.address)}</a>` : ''}
+      ${h.address ? (h.status === 'pass' ? `<span class="addr">📍 ${esc(h.address)}</span>` : `<button type="button" class="addr" data-act="map">📍 ${esc(h.address)}</button>`) : ''}
       ${m ? `<div class="dist">${m}</div>` : ''}
       <div class="price-row">
         <span class="price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
@@ -963,120 +962,202 @@
   $('#compareBtn').onclick = () => { renderCompare(); $('#compare').classList.remove('hidden'); window.scrollTo(0, 0); };
   $('#closeCompare').onclick = () => $('#compare').classList.add('hidden');
 
-  // ---------- map ----------
-  let map = null, layer = null, movingId = null;
+  // ---------- 看房地圖 ----------
+  const frame = $('#mapFrame');
+  const mapView = $('#mapView');
   const markers = new Map();
+  let atlas = null, map = null, layer = null, movingId = null;
+  let mapRequest = null, loadTimer;
+  const hasHome = () => Boolean(token && sha);
+  const hasPoint = h => h.lat != null && h.lng != null && Number.isFinite(+h.lat) && Number.isFinite(+h.lng);
+  const mapHouses = () => (filter === 'pass' ? houses : visible()).filter(h => h.status !== 'pass');
 
-  function openMap(focusId) {
-    $('#mapView').classList.remove('hidden');
-    if (!map) {
-      map = L.map('map', { zoomControl: false }).setView([HOME.lat, HOME.lng], 14);
-      L.control.zoom({ position: 'bottomright' }).addTo(map);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '© OpenStreetMap',
-      }).addTo(map);
-      L.marker([HOME.lat, HOME.lng], {
-        icon: L.divIcon({ className: '', html: '<div class="home-pin">🏡 老家</div>', iconSize: null, iconAnchor: [36, 38] }),
-        zIndexOffset: 1000,
-      }).addTo(map).bindPopup(`<b>${HOME.label}</b>`);
-      layer = L.layerGroup().addTo(map);
-      map.on('click', (e) => {
-        if (!movingId) return;
-        const h = all.find((x) => x.id === movingId);
-        movingId = null;
-        $('#mapHint').classList.add('hidden');
-        if (!h) return;
-        h.lat = +e.latlng.lat.toFixed(6); h.lng = +e.latlng.lng.toFixed(6); h.approx = false;
-        touch(h); save(); drawMarkers(); toast('位置已更新');
-      });
-    }
-    setTimeout(() => {
-      map.invalidateSize();
-      drawMarkers();
-      const h = focusId && houses.find((x) => x.id === focusId);
-      if (h && h.lat != null) { map.setView([h.lat, h.lng], 16); markers.get(h.id)?.openPopup(); }
-      else if (h) { toast('這間還沒有位置，點「放到地圖」'); }
-      else fitAll();
-    }, 50);
+  // The same-origin frame hosts the only Leaflet instance. No house data is
+  // appended to its URL, and the tracker keeps its sync credentials to itself.
+  function loadMap() {
+    $('#mapLoading span').textContent = '正在載入看房地圖…';
+    $('#retryMap').hidden = true;
+    $('#mapLoading').hidden = false;
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => {
+      $('#mapLoading span').textContent = '地圖載入時間較久，請檢查連線或重試。';
+      $('#retryMap').hidden = false;
+    }, 20000);
+    frame.src = 'atlas/index.html?embed=tracker';
   }
+  frame.addEventListener('load', () => {
+    if (!frame.hasAttribute('src') || !frame.contentDocument || frame.contentDocument.URL === 'about:blank') return;
+    const doc = frame.contentDocument;
+    const style = doc.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = new URL('tracker-map.css?v=21', document.baseURI).href;
+    doc.head.append(style);
+    function ready() {
+      if (doc !== frame.contentDocument) return;
+      const api = frame.contentWindow.homeAtlas;
+      if (!api || atlas === api) return;
+      clearTimeout(loadTimer);
+      atlas = api;
+      map = api.map;
+      layer = api.L.layerGroup().addTo(map);
+      api.onPlace = placeHouse;
+      map.on('popupopen', () => { cancelMove(); atlas.clear(); });
+      doc.addEventListener('click', mapAction, true);
+      $('#mapLoading').hidden = true;
+      if (mapRequest) showMap();
+    }
+    if (frame.contentWindow.homeAtlas) ready();
+    else frame.contentWindow.addEventListener('atlas-ready', ready, { once: true });
+  });
+  $('#retryMap').onclick = loadMap;
 
+  function openMap(focusId, expand = false) {
+    mapRequest = { focusId, expand };
+    mapView.classList.remove('hidden');
+    if (atlas) showMap();
+    else if (!frame.hasAttribute('src')) loadMap();
+  }
+  function showMap() {
+    const { focusId, expand } = mapRequest;
+    map.closePopup();
+    atlas.clear();
+    map.invalidateSize({ pan: false });
+    drawMarkers();
+    map.invalidateSize({ pan: false });
+    const h = focusId && houses.find(x => x.id === focusId);
+    if (h && hasPoint(h)) {
+      atlas.focus(h.lat, h.lng, 16);
+      markers.get(h.id)?.openPopup();
+    } else if (h) {
+      toast('這間還沒有位置，請點下方的物件名稱定位。');
+    } else {
+      fitAll();
+    }
+    if (expand) atlas.expand();
+  }
+  function closeMap() {
+    cancelMove();
+    mapRequest = null;
+    mapView.classList.add('hidden');
+    map?.closePopup();
+    if (['map', 'layers'].includes(new URLSearchParams(location.search).get('view'))) {
+      const url = new URL(location.href);
+      url.searchParams.delete('view');
+      history.replaceState(null, '', url);
+    }
+  }
   function fitAll() {
-    const pts = visible().filter((h) => h.lat != null && h.status !== 'pass').map((h) => [h.lat, h.lng]);
-    pts.push([HOME.lat, HOME.lng]);
-    if (pts.length === 1) map.setView(pts[0], 15);
-    else map.fitBounds(pts, { paddingTopLeft: [50, 130], paddingBottomRight: [70, 130], maxZoom: 16 });
+    const pts = mapHouses().filter(hasPoint).map(h => [h.lat, h.lng]);
+    if (hasHome()) pts.push([HOME.lat, HOME.lng]);
+    if (pts.length === 1) atlas.focus(...pts[0], 15);
+    else if (pts.length > 1) map.fitBounds(pts, atlas.padding());
   }
 
   function popupHTML(h) {
     const p = ppp(h), ip = innerPpp(h), sp = sharePct(h), m = mrtText(h);
+    const future = atlas.near(h.lat, h.lng);
     return `<div class="pop">
-      <button type="button" class="pop-title" data-card="${h.id}">${h.fav ? '❤️ ' : ''}${esc(h.name)} ›</button>
+      <button type="button" class="pop-title" data-card="${esc(h.id)}">${h.fav ? '❤️ ' : ''}${esc(h.name)} ›</button>
       <span class="pop-price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
       ${p ? ` · ${fmt(p, 1)} 萬/坪` : ''}<br>
       ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
       ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
       ${m ? m + '<br>' : ''}${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
-      <button type="button" class="pop-go" data-card="${h.id}">📋 打開這間的卡片</button>
+      ${future ? `<div class="pop-future">${esc(future)}</div>` : ''}
+      <button type="button" class="pop-go" data-card="${esc(h.id)}">📋 打開這間的卡片</button>
       <div class="pop-status">
-        <button data-setstatus="todo" data-id="${h.id}" class="${h.status === 'todo' ? 'on todo' : ''}">⏳ 待看</button>
-        <button data-setstatus="visited" data-id="${h.id}" class="${h.status === 'visited' ? 'on visited' : ''}">✅ 已看</button>
+        <button data-setstatus="todo" data-id="${esc(h.id)}" class="${h.status === 'todo' ? 'on todo' : ''}">⏳ 待看</button>
+        <button data-setstatus="visited" data-id="${esc(h.id)}" class="${h.status === 'visited' ? 'on visited' : ''}">✅ 已看</button>
       </div>
       <div class="pop-actions">
-        ${h.link ? `<a href="${esc(directListingURL(h.link, h.id))}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
-        <button data-move="${h.id}">📌 位置</button>
+        ${/^https?:\/\//i.test(h.link) ? `<a href="${esc(directListingURL(h.link, h.id))}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
+        <button data-move="${esc(h.id)}">📌 位置</button>
       </div>
     </div>`;
   }
 
   function drawMarkers() {
     if (!map) return;
+    const { L } = atlas;
+    const openId = [...markers].find(([, marker]) => marker.isPopupOpen())?.[0];
     layer.clearLayers(); markers.clear();
-    const list = (filter === 'pass' ? houses.filter((h) => h.status !== 'pass') : visible()).filter((h) => h.status !== 'pass');
-    for (const h of list) {
-      if (h.lat == null) continue;
-      const cls = `pin st-${h.status}${h.fav ? ' fav' : ''}${h.approx ? ' approx' : ''}`;
-      const label = (h.fav ? '❤️ ' : '') + (h.price ? fmt(h.price) + '萬' : esc(h.name).slice(0, 6));
-      const m = L.marker([h.lat, h.lng], {
-        icon: L.divIcon({ className: '', html: `<div class="${cls}">${label}</div>`, iconSize: null, iconAnchor: [30, 34] }),
-      }).bindPopup(popupHTML(h));
-      m.addTo(layer); markers.set(h.id, m);
+    const list = mapHouses();
+    $('#homeBtn').hidden = !hasHome();
+    $('#fitBtn').hidden = !list.some(hasPoint);
+    $('#mapLegend').hidden = !list.some(hasPoint);
+    if (hasHome()) {
+      L.marker([HOME.lat, HOME.lng], {
+        icon: L.divIcon({ className: '', html: '<div class="home-pin">🏡 老家</div>', iconSize: null, iconAnchor: [36, 38] }),
+        zIndexOffset: 1000, title: '老家',
+      }).addTo(layer).bindPopup(esc(HOME.label));
     }
-    const missing = list.filter((h) => h.lat == null);
+    const pad = atlas.padding();
+    const popupOptions = {
+      maxWidth: Math.min(290, Math.max(190, map.getSize().x - 94)),
+      maxHeight: Math.max(120, map.getSize().y - 250),
+      autoPanPaddingTopLeft: pad.paddingTopLeft,
+      autoPanPaddingBottomRight: pad.paddingBottomRight,
+    };
+    for (const h of list) {
+      if (!hasPoint(h)) continue;
+      const cls = `pin st-${esc(h.status)}${h.fav ? ' fav' : ''}${h.approx ? ' approx' : ''}`;
+      const label = (h.fav ? '❤️ ' : '') + (h.price ? fmt(h.price) + '萬' : esc(String(h.name).slice(0, 6)));
+      const marker = L.marker([h.lat, h.lng], {
+        title: h.name,
+        icon: L.divIcon({ className: '', html: `<div class="${cls}">${label}</div>`, iconSize: null, iconAnchor: [30, 34] }),
+      }).bindPopup(() => popupHTML(h), popupOptions);
+      marker.addTo(layer);
+      markers.set(h.id, marker);
+    }
+    const missing = list.filter(h => !hasPoint(h));
     $('#mapMissing').innerHTML = missing.length
-      ? `還沒定位：${missing.map((h) => `<button data-place="${h.id}">${esc(h.name)}</button>`).join('')}`
+      ? `還沒定位：${missing.map(h => `<button data-place="${esc(h.id)}">${esc(h.name)}</button>`).join('')}`
       : '';
     $('#mapMissing').classList.toggle('hidden', !missing.length);
+    if (openId) markers.get(openId)?.openPopup();
   }
 
   function startMove(id) {
     movingId = id;
     map.closePopup();
+    atlas.clear();
     $('#mapHint').classList.remove('hidden');
   }
-  $('#mapView').addEventListener('click', (e) => {
-    const mv = e.target.closest('[data-move],[data-place]');
-    if (mv) startMove(mv.dataset.move || mv.dataset.place);
-    // 在地圖上直接改已看／待看
-    const st = e.target.closest('[data-setstatus]');
-    if (st) {
-      const h = all.find((x) => x.id === st.dataset.id);
-      if (!h || h.status === st.dataset.setstatus) return;
-      h.status = st.dataset.setstatus;
+  function cancelMove() {
+    movingId = null;
+    $('#mapHint').classList.add('hidden');
+  }
+  function placeHouse({ lat, lng }) {
+    if (!movingId) return false;
+    const h = houses.find(x => x.id === movingId);
+    cancelMove();
+    if (!h || h.status === 'pass') return true;
+    h.lat = +lat.toFixed(6); h.lng = +lng.toFixed(6); h.approx = false;
+    touch(h); save(); toast('位置已更新');
+    return true;
+  }
+  function mapAction(e) {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const { move, place, setstatus, id, card } = button.dataset;
+    if (move || place) startMove(move || place);
+    if (setstatus === 'todo' || setstatus === 'visited') {
+      const h = houses.find(x => x.id === id);
+      if (!h || h.status === setstatus) return;
+      h.status = setstatus;
       if (h.status === 'visited' && !h.date) h.date = new Date().toISOString().slice(0, 10);
       touch(h); save();
       toast(h.status === 'visited' ? '標記為已看' : '改回待看');
-      setTimeout(() => markers.get(h.id)?.openPopup(), 50);
     }
-    // 跳到這間的卡片
-    const cd = e.target.closest('[data-card]');
-    if (cd) goToCard(cd.dataset.card);
-  });
+    if (card) goToCard(card);
+  }
+  $('#mapMissing').addEventListener('click', mapAction);
+  $('#cancelMove').onclick = cancelMove;
 
   function goToCard(id) {
-    $('#mapView').classList.add('hidden');
-    movingId = null; $('#mapHint').classList.add('hidden');
+    closeMap();
     $('#search').value = '';
-    if (!visible().some((x) => x.id === id)) filter = 'all';
+    if (!visible().some(x => x.id === id)) filter = 'all';
     render();
     const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
     if (!el) return;
@@ -1084,12 +1165,17 @@
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   $('#mapBtn').onclick = () => openMap();
-  $('#closeMap').onclick = () => { $('#mapView').classList.add('hidden'); movingId = null; $('#mapHint').classList.add('hidden'); };
-  $('#homeBtn').onclick = () => map && map.setView([HOME.lat, HOME.lng], 16);
-  $('#fitBtn').onclick = () => map && fitAll();
+  $('#closeMap').onclick = closeMap;
+  $('#homeBtn').onclick = () => {
+    if (!atlas || !hasHome()) return;
+    map.closePopup(); atlas.clear(); atlas.focus(HOME.lat, HOME.lng, 16);
+  };
+  $('#fitBtn').onclick = () => {
+    if (!atlas) return;
+    map.closePopup(); atlas.clear(); fitAll();
+  };
 
-
-  const APP_VERSION = 'v19';
+  const APP_VERSION = 'v21';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');
@@ -1105,6 +1191,7 @@
   setup.addEventListener('submit', (e) => {
     e.preventDefault();
     me = setup.me.value.trim();
+    if (token !== setup.token.value.trim()) sha = null;
     token = setup.token.value.trim();
     localStorage.setItem('ht-me', me);
     localStorage.setItem('ht-token', token);
@@ -1115,7 +1202,7 @@
   $('#syncNowBtn').onclick = () => { menu.close(); sync(); };
   $('#logoutBtn').onclick = () => {
     if (!confirm('這支手機要登出家庭金鑰嗎？（GitHub 上的資料不會被刪）')) return;
-    token = '';
+    token = ''; sha = null;
     localStorage.removeItem('ht-token');
     menu.close(); render(); sync();
   };
@@ -1132,5 +1219,7 @@
   all = all.filter((h) => h && h.id && (h.name || h.type) && !String(h.id).startsWith('demo'));
   saveLocal();
   sync();
-  if (!token) openMenu();
+  const view = new URLSearchParams(location.search).get('view');
+  if (view === 'map' || view === 'layers') openMap(null, view === 'layers');
+  else if (!token) openMenu();
 })();

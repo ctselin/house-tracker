@@ -1,0 +1,28 @@
+const paths={
+ future:'M4 18V6q0-3 3-3h8q3 0 3 3v3M5 10h10M4 6h14M7 15h1m0 2-3 4m16-5a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM16 13v3l2 1',
+ freeway:'M8 3 3 21M16 3l5 18M12 4v3m0 4v3m0 4v3M4 9h16',
+ express:'M3 17c8 0 4-10 12-10h6M3 21c12 0 8-10 14-10h4M3 13c5 0 1-10 11-10h7',
+ ramp:'M5 3v18m5 0V3m0 15c0-5 4-9 9-9h2m-3-3 3 3-3 3',
+ down:'M6 9l6 6 6-6',
+ collapse:'M10 8 6 12l4 4 M6 12h9M19 5v14',
+ search:'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Zm-2 4.6 5.7 5.7',
+ reset:'M3.5 10A8.5 8.5 0 1 1 5 17M3 4v6h6',
+ close:'M6 6l12 12M18 6 6 18',check:'M4 12l5 5L20 6',
+ info:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM12 11v5M12 7.5v.1',
+ layers:'M2 7l10-5 10 5-10 5L2 7Zm0 5 10 5 10-5M2 17l10 5 10-5',
+ map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zm6-2v16m6-14v16',
+ train:'M5 15V6q0-3 3-3h8q3 0 3 3v9q0 3-3 3H8q-3 0-3-3ZM5 11h14M5 6.5h14M12 7v4M8.5 14.5h.2m6.6 0h.2M9 18l-3 3m9-3 3 3',
+ land:'M3 3h7v7H3zm11 0h7v11h-7zM3 14h7v7H3zm11 4h7v3h-7z',
+ district:'M7 3H3v4m7-4h4m3 0h4v4m0 3v4m0 3v4h-4m-3 0h-4m-3 0H3v-4m0-3v-4M9 9h6v6H9z',
+ tree:'M9 2l5 8h-2l4 7H2l4-7H4zM9 17v5m7-17a5 5 0 0 1 2 10m0-3v8M4 22h16',
+ shop:'M4 4h16l2 6a3.3 3.3 0 0 1-6.6 0 3.4 3.4 0 0 1-6.8 0A3.3 3.3 0 0 1 2 10zm0 9v8h16v-8M9 21v-5h6v5',
+ bookmark:'M6 3h12q1 0 1 1v17l-7-4-7 4V4q0-1 1-1z',
+ ruler:'M2 15 15 2l7 7-13 13zm4-4 3 3m0-6 2 2m1-5 3 3',
+ link:'M9 15l6-6M13 6l2-2a4.3 4.3 0 0 1 6 6l-4 4a4 4 0 0 1-5 .5M11 18l-2 2a4.3 4.3 0 0 1-6-6l4-4a4 4 0 0 1 5-.5',
+ frame:'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M9 12a3 3 0 1 1 6 0 3 3 0 1 1-6 0Z',
+ locate:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM12 1v4m0 14v4M1 12h4m14 0h4M9.5 12a2.5 2.5 0 1 1 5 0 2.5 2.5 0 1 1-5 0Z',
+ plus:'M4 12h16M12 4v16',minus:'M4 12h16',
+ pin:'M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 1 1 16 0ZM9 10a3 3 0 1 1 6 0 3 3 0 1 1-6 0Z',
+}
+export const icon=n=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85"><path d="'+paths[n]+'"/></svg>'
+for(const el of document.querySelectorAll('[data-icon]'))el.outerHTML=icon(el.dataset.icon)

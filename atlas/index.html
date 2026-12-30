@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>居所地圖｜大台北看房</title>
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage" aria-label="大台北互動地圖">
+  <div id="map" aria-label="可拖曳、縮放及點選的地圖"></div>
+  <canvas id="drawing"></canvas>
+  <div id="credits"><span id="scale"></span><span id="sourceCredit"></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+</main>
+<aside id="panel" class="box">
+  <header><img src="mark.svg" alt="" width="36" height="36"><h1>居所地圖</h1>
+    <button class="region" data-action="regions">大台北 <i data-icon="down"></i></button>
+    <button id="fold" data-action="fold" aria-label="收合圖層面板" title="收合圖層面板"><i data-icon="collapse"></i></button>
+  </header>
+  <div class="scroll">
+    <div class="section"><h2>圖層管理</h2><button data-action="reset" class="textButton"><i data-icon="reset"></i>重設</button></div>
+    <div id="presets"><button data-preset="rail"><i data-icon="train"></i>捷運模式</button><button data-preset="road"><i data-icon="freeway"></i>開車模式</button></div>
+    <div id="layers"></div>
+    <div id="panelFoot"><button class="textButton" data-action="info"><i data-icon="info"></i>圖資說明</button></div>
+  </div>
+</aside>
+<button id="showPanel" class="box square" data-action="expand" aria-label="開啟圖層面板"><i data-icon="layers"></i></button>
+<section id="find" class="box">
+ <div class="findbar"><button class="mobileLogo" data-action="regions" title="選擇區域"><img src="mark.svg" width="30" height="30" alt="居所地圖"></button><i data-icon="search"></i>
+ <input id="query" placeholder="搜尋捷運、重劃區、交流道…" aria-label="搜尋地圖" enterkeyhint="search" autocomplete="off" spellcheck="false">
+ <button id="clear" data-action="clear" aria-label="清除搜尋" hidden><i data-icon="close"></i></button><kbd>/</kbd>
+ </div>
+ <div id="matches" hidden></div>
+</section>
+<nav id="actions" class="box">
+  <button data-action="favorites" aria-label="我的收藏" title="我的收藏"><i data-icon="bookmark"></i><span>我的收藏</span></button>
+  <button data-action="measure" aria-label="測量距離" title="測量距離"><i data-icon="ruler"></i></button>
+  <button data-action="share" aria-label="複製目前視角連結" title="複製目前視角連結"><i data-icon="link"></i></button>
+</nav>
+<div id="controls">
+ <button class="box square" data-action="home" title="回到雙北市區" aria-label="回到雙北市區"><i data-icon="frame"></i></button>
+ <button class="box square" data-action="locate" title="我的位置" aria-label="我的位置"><i data-icon="locate"></i></button>
+ <div class="box zoom">
+ <button data-action="in" title="放大" aria-label="放大"><i data-icon="plus"></i></button><button data-action="out" title="縮小" aria-label="縮小"><i data-icon="minus"></i></button>
+ </div>
+</div>
+<section id="legend" class="box">
+  <div id="networkKey" hidden></div>
+  <button data-action="legend" id="legendTitle"><i data-icon="train"></i>營運路線圖例<i data-icon="down"></i></button>
+  <div id="lines"></div>
+</section>
+<div id="mobileBar" class="box">
+ <button data-action="expand"><i data-icon="layers"></i>圖層<span id="pill"></span></button>
+ <button data-action="regions"><i data-icon="map"></i>區域</button>
+ <button data-action="measure" aria-label="測距"><i data-icon="ruler"></i>測距</button>
+ <button data-action="share" aria-label="複製連結"><i data-icon="link"></i>連結</button>
+</div>
+<section id="detail" class="box" hidden aria-label="地點資訊"></section>
+<section id="measure" class="box" hidden></section>
+<div id="toast" role="status" hidden></div>
+<dialog id="dialog"><div id="dialogHead"><h2 id="heading"></h2><button data-action="close" aria-label="關閉"><i data-icon="close"></i></button></div><div id="body"></div></dialog>
+<script src="lib/leaflet.js"></script>
+<script src="app.js" type="module"></script>
+</body></html>
