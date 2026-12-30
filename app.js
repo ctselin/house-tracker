@@ -1,4 +1,4 @@
-import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.js'
+import {walkText,walkRoutes} from './atlas/walk.js?v=23'
 (() => {
   const KEY = 'house-tracker-v1';
   const REMOTE = 'https://api.github.com/repos/ctselin/house-tracker-data/contents/houses.json';
@@ -101,6 +101,7 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
         const remote = JSON.parse(b64ToUtf8(j.content));
         if (!Array.isArray(remote) || !j.sha) throw new Error('家庭資料格式錯誤');
         sha = j.sha;
+        loadReference();
         const merged = merge(remote, all);
         const rmap = new Map(remote.map((h) => [h.id, h.updated || 0]));
         const needPush = merged.some((h) => rmap.get(h.id) !== (h.updated || 0));
@@ -195,13 +196,7 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
     </button>`;
   }
   const HOME = { lat: 25.1231709, lng: 121.5026531, label: '老家・崇仁路一段159巷' };
-  const mrtText = (h) => {
-    if (!h.mrtStation) return '';
-    const st = h.mrtStation.endsWith('站') ? h.mrtStation : h.mrtStation + '站';
-    const parts = [h.mrtWalk != null && h.mrtWalk !== '' ? `步行 ${h.mrtWalk} 分` : '', h.mrtMeters ? `約 ${fmt(h.mrtMeters)} 公尺` : ''].filter(Boolean);
-    return `🚇 ${esc(st)}${h.mrtLine ? `<small>（${esc(h.mrtLine)}）</small>` : ''}${parts.length ? '・' + parts.join('・') : ''}`;
-  };
-  const mrtKey = (h) => (h.mrtWalk != null && h.mrtWalk !== '' ? +h.mrtWalk : h.mrtMeters ? h.mrtMeters / 80 : null);
+  const mrtKey = h => walks.get(walkKey(h))?.routes?.operating[0]?.distanceMeters ?? null;
   const FIRMS = [['builder', '建商'], ['contractor', '營造廠'], ['architect', '建築師']];
   function firmsHTML(h) {
     const have = FIRMS.filter(([k]) => h[k]);
@@ -223,25 +218,95 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       ${h.researched ? `<div class="by">AI 查詢日期：${esc(h.researched)}</div>` : ''}
     </div>`;
   }
-  const homeWalk = h => hasHome() && hasPoint(h) ? walkingEstimate(distanceMeters(h, HOME), true) : '';
-  let constructionStops = null, loadingStops = false;
-  async function loadConstructionStops() {
-    if (constructionStops || loadingStops) return;
-    loadingStops = true;
-    try {
-      const files = await Promise.all(['tpe','west','east','airport'].map(async area => {
-        const r = await fetch('atlas/data/future-' + area + '.json');
-        if (!r.ok) throw new Error('無法讀取站點');
-        return r.json();
-      }));
-      constructionStops = files.flatMap(file => file.lines.filter(line => line.stage === 'building').flatMap(line => line.stations));
-      const byId = new Map(houses.map(h => [String(h.id), h]));
-      for (const row of document.querySelectorAll('#list .construction-walk')) {
-        const h = byId.get(row.closest('.card').dataset.id);
-        if (h && hasPoint(h)) row.textContent = nearestConstruction(h, constructionStops);
+  // All listings use the same reference. The detail callback only exposes exit and length.
+  let qiyan, referenceRequest;
+  function loadReference() {
+    if (!hasHome() || referenceRequest || qiyan) return;
+    const request = referenceRequest = lookupWalk(HOME);
+    request.ready.then(() => {
+      if (!hasHome() || request !== referenceRequest) return;
+      referenceRequest = null;
+      const station = request.routes?.operating.find(s => s.name === '奇岩');
+      qiyan = station ? {exit:station.exit.replace(/號出口$/, ''), distanceMeters:station.distanceMeters} : null;
+      document.querySelectorAll('.home-walk').forEach(row => { row.outerHTML = referenceHTML(); });
+      if (atlas) {
+        atlas.refreshHome?.();
+        map.eachLayer(layer => { if (layer instanceof atlas.L.Popup) layer.update(); });
       }
-    } catch { /* Keep saved cards available if public station data is offline. */ }
-    finally { loadingStops = false; }
+    });
+  }
+  function homeWalk() {
+    if (!hasHome()) return null;
+    return qiyan && {exit:qiyan.exit, distanceMeters:qiyan.distanceMeters};
+  }
+  function referenceHTML() {
+    if (!hasHome()) return '';
+    const route = homeWalk();
+    const exit = route ? ` ${esc(route.exit)} 號出口` : '';
+    const time = route ? walkText(route.distanceMeters) : referenceRequest ? '查詢步行路線中…' : '未取得步行路線';
+    return `<div class="home-walk"><span>老家到奇岩站${exit}</span><strong>${esc(time)}</strong><small>沿路網估算，每分鐘 60–80 公尺，不含等紅燈</small></div>`;
+  }
+  // In-memory only. Identical points share pending and completed lookups, even
+  // when a popup opens before the corresponding list card has finished loading.
+  const walks = new Map();
+  const walkKey = h => h.lat + ',' + h.lng;
+  function lookupWalk(h) {
+    const key = walkKey(h);
+    const existing = walks.get(key);
+    if (existing) return existing;
+    const point = { lat:+h.lat, lng:+h.lng };
+    const entry = {};
+    entry.ready = Promise.resolve().then(() => walkRoutes(point)).then(routes => {
+      entry.routes = routes;
+    }).catch(() => {
+      entry.routes = null;
+      walks.delete(key);
+    });
+    walks.set(key, entry);
+    return entry;
+  }
+  function stationHTML(routes) {
+    if (routes === undefined) return '<span class="walk-note">正在計算捷運步行路線…</span>';
+    if (!routes) return '<span class="walk-note">未取得捷運步行路線</span>';
+    return [['operating','營運中'],['building','興建中']].map(([key,title]) => {
+      const rows = routes[key].slice(0,2).map(stop => {
+        const name = [stop.code,stop.name].filter(Boolean).join(' ');
+        const note = [!stop.exit && stop.approx && '概略站位',stop.forecast].filter(Boolean).join(' · ');
+        return `<div class="walk-stop"><span>${esc(name)}${stop.exit?` <small>${esc(stop.exit)}</small>`:''}</span><strong>${esc(walkText(stop.distanceMeters))}</strong>
+          ${note ? `<small>${esc(note)}</small>` : ''}</div>`;
+      }).join('');
+      return `<div class="walk-group ${key}"><b>${title}</b><div>${rows || '<span class="walk-note">5 公里內未取得步行路線</span>'}</div></div>`;
+    }).join('');
+  }
+  function walkingHTML(h) {
+    const ref = referenceHTML();
+    if (!hasPoint(h)) return `<div class="walking"><span class="walk-note">${h.mrtStation ? '登錄站名 · '+esc(h.mrtStation)+' · ' : ''}尚未定位，無法計算步行路線</span>${ref}</div>`;
+    const entry = lookupWalk(h);
+    return `<div class="walking"><div class="walk-routes">${stationHTML(entry.routes)}</div>${ref || '<small class="walk-note">沿路網估算步行時間，不含等紅燈。</small>'}</div>`;
+  }
+  async function fillWalk(row, h, popup) {
+    const entry = lookupWalk(h);
+    if (entry.routes !== undefined) return;
+    await entry.ready;
+    if (!row.isConnected || entry !== (walks.get(walkKey(h)) ?? entry)) return;
+    row.innerHTML = stationHTML(entry.routes);
+    if (popup && entry.routes) popup.update();
+  }
+  function hydrateWalks(main, list) {
+    const first = main.firstElementChild;
+    const pending = [];
+    main.querySelectorAll('.card').forEach((card,i) => {
+      const row = card.querySelector('.walk-routes');
+      if (row) pending.push(fillWalk(row,list[i]));
+    });
+    Promise.all(pending).then(() => {
+      if (first !== main.firstElementChild || $('#sort').value !== 'mrt') return;
+      const cards = new Map([...main.children].map(card => [card.dataset.id, card]));
+      for (const h of visible()) {
+        const card = cards.get(String(h.id));
+        if (card) main.append(card);
+      }
+    });
   }
   const fmt = (n, d = 0) => (n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: d }));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -329,7 +394,7 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
     if (!list.length) { main.innerHTML = `<div class="empty">沒有符合的物件</div>`; return; }
 
     main.innerHTML = list.map(cardHTML).join('');
-    if (list.some(hasPoint)) loadConstructionStops();
+    hydrateWalks(main, list);
     hydratePhotos(main);
   }
 
@@ -421,11 +486,10 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
   }
 
   function cardHTML(h) {
-    const p = ppp(h), ip = innerPpp(h), m = mrtText(h);
-    const home = homeWalk(h);
+    const p = ppp(h), ip = innerPpp(h);
     const stars = h.rating ? `<span class="stars-view">${'★'.repeat(h.rating)}${'☆'.repeat(5 - h.rating)}</span>` : '';
     return `
-    <article class="card st-${h.status}" data-id="${h.id}">
+    <article class="card st-${h.status}" data-id="${esc(h.id)}">
       <div class="card-head">
         <div class="card-title">${esc(h.name)}</div>
         <button class="fav-btn ${h.fav ? 'on' : ''}" data-act="fav" aria-label="喜歡">❤️</button>
@@ -436,9 +500,7 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
         ${h.who ? `<span class="chip">👤 ${esc(h.who)}</span>` : ''}
       </div>
       ${h.address ? (h.status === 'pass' ? `<span class="addr">📍 ${esc(h.address)}</span>` : `<button type="button" class="addr" data-act="map">📍 ${esc(h.address)}</button>`) : ''}
-      ${m ? `<div class="dist">${m}</div>` : ''}
-      ${hasPoint(h) ? `<div class="dist construction-walk">${constructionStops ? esc(nearestConstruction(h, constructionStops)) : ''}</div>` : ''}
-      ${home ? `<div class="dist home-walk">到老家 · ${esc(home)}</div>` : ''}
+      ${walkingHTML(h)}
       <div class="price-row">
         <span class="price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
         ${h.parkPrice ? `<span class="ppp">含車位 ${fmt(h.parkPrice)} 萬</span>` : ''}
@@ -968,7 +1030,7 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       ['單價(扣車位)', ppp, 1, 'min'],
       ['室內單價', innerPpp, 1, 'min'],
       ['屋齡', (h) => h.age, 1, 'min'],
-      ['捷運步行(分)', mrtKey, 0, 'min'],
+      ['最近營運站步行', mrtKey, 0, 'min'],
       ['管理費/月', feeTotal, 0, 'min'],
     ];
     const best = cols.map(([, f, , dir]) => {
@@ -979,7 +1041,8 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       <thead><tr><th>物件</th>${cols.map((c) => `<th>${c[0]}</th>`).join('')}<th>格局</th><th>樓層</th></tr></thead>
       <tbody>${list.map((h) => `<tr><td>${h.fav ? '❤️ ' : ''}${esc(h.name)}</td>${cols.map(([, f, d], i) => {
         const v = f(h);
-        return `<td class="${v != null && v === best[i] && list.length > 1 ? 'best' : ''}">${fmt(v, d)}</td>`;
+        const label = f === mrtKey && v != null ? walkText(v) : fmt(v, d);
+        return `<td class="${v != null && v === best[i] && list.length > 1 ? 'best' : ''}">${label}</td>`;
       }).join('')}<td>${esc(h.layout) || '—'}</td><td>${esc(h.floor) || '—'}</td></tr>`).join('')}</tbody>
     </table></div></div>`;
 
@@ -987,19 +1050,26 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       ? `<p class="hint" style="padding:10px 14px 0">${title}</p>` + bars('總價', (h) => h.price, '萬', 0) + bars('每月支出（試算）', (h) => (monthly(h) != null ? monthly(h) / 10000 : null), '萬', 1) + bars('單價（扣車位）', ppp, '萬/坪', 1) + bars('室內實際單價', innerPpp, '萬/坪', 1) + bars('公設比', sharePct, '%', 1) + table
       : '<div class="empty">還沒有可比較的物件</div>';
   }
-  $('#compareBtn').onclick = () => { renderCompare(); $('#compare').classList.remove('hidden'); window.scrollTo(0, 0); };
+  $('#compareBtn').onclick = async () => {
+    renderCompare(); $('#compare').classList.remove('hidden'); window.scrollTo(0, 0);
+    await Promise.all(houses.filter(h => h.status !== 'pass' && hasPoint(h)).map(h => lookupWalk(h).ready));
+    if (!$('#compare').classList.contains('hidden')) renderCompare();
+  };
   $('#closeCompare').onclick = () => $('#compare').classList.add('hidden');
 
   // ---------- 看房地圖 ----------
   const frame = $('#mapFrame');
   const mapView = $('#mapView');
   const markers = new Map();
-  let atlas = null, map = null, layer = null, movingId = null;
+  let atlas = null, map = null, layer = null, movingId = null, homeMarker = null;
   let mapRequest = null, loadTimer;
   const hasHome = () => Boolean(token && sha);
   const hasPoint = h => h.lat != null && h.lng != null && h.lat !== '' && h.lng !== '' && Number.isFinite(+h.lat) && Number.isFinite(+h.lng);
   function clearHome() {
     sha = null;
+    qiyan = undefined;
+    referenceRequest = null;
+    walks.clear();
     document.querySelectorAll('.home-walk').forEach(row => row.remove());
     if (atlas) { map.closePopup(); drawMarkers(); }
   }
@@ -1016,14 +1086,14 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       $('#mapLoading span').textContent = '地圖載入時間較久，請檢查連線或重試。';
       $('#retryMap').hidden = false;
     }, 20000);
-    frame.src = 'atlas/index.html?embed=tracker&v=22';
+    frame.src = 'atlas/index.html?embed=tracker&v=23';
   }
   frame.addEventListener('load', () => {
     if (!frame.hasAttribute('src') || !frame.contentDocument || frame.contentDocument.URL === 'about:blank') return;
     const doc = frame.contentDocument;
     const style = doc.createElement('link');
     style.rel = 'stylesheet';
-    style.href = new URL('tracker-map.css?v=21', document.baseURI).href;
+    style.href = new URL('tracker-map.css?v=23', document.baseURI).href;
     doc.head.append(style);
     function ready() {
       if (doc !== frame.contentDocument) return;
@@ -1034,7 +1104,7 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       map = api.map;
       layer = api.L.layerGroup().addTo(map);
       api.onPlace = placeHouse;
-      api.homeWalk = (lat, lng) => homeWalk({lat, lng});
+      api.qiyan = homeWalk;
       map.on('popupopen', () => { cancelMove(); atlas.clear(); });
       doc.addEventListener('click', mapAction, true);
       $('#mapLoading').hidden = true;
@@ -1088,17 +1158,16 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
   }
 
   function popupHTML(h) {
-    const p = ppp(h), ip = innerPpp(h), sp = sharePct(h), m = mrtText(h);
-    const future = atlas.near(h.lat, h.lng);
-    const home = homeWalk(h);
+    const p = ppp(h), ip = innerPpp(h), sp = sharePct(h);
+    const size = [h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・');
+    const details = [h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・');
     return `<div class="pop">
       <button type="button" class="pop-title" data-card="${esc(h.id)}">${h.fav ? '❤️ ' : ''}${esc(h.name)} ›</button>
       <span class="pop-price">${h.price ? fmt(h.price) + ' 萬' : '未填價格'}</span>
       ${p ? ` · ${fmt(p, 1)} 萬/坪` : ''}<br>
-      ${[h.size && `建 ${fmt(h.size, 2)} 坪`, h.inner && `室內 ${fmt(h.inner, 2)} 坪`, sp != null && `公設 ${fmt(sp, 1)}%`].filter(Boolean).join('・')}<br>
-      ${[h.floor && esc(h.floor), h.age != null && h.age !== '' && `屋齡 ${esc(h.age)}`, ip && `室內 ${fmt(ip, 1)} 萬/坪`].filter(Boolean).join('・')}<br>
-      ${m ? m + '<br>' : ''}${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
-      ${future || home ? `<div class="pop-future">${esc(future)}${home ? `<div class="home-walk">到老家 · ${esc(home)}</div>` : ''}</div>` : ''}
+      ${size && size+'<br>'}${details && details+'<br>'}
+      ${h.approx ? '<small>（地圖為大約位置）</small><br>' : ''}
+      ${walkingHTML(h)}
       <button type="button" class="pop-go" data-card="${esc(h.id)}">📋 打開這間的卡片</button>
       <div class="pop-status">
         <button data-setstatus="todo" data-id="${esc(h.id)}" class="${h.status === 'todo' ? 'on todo' : ''}">⏳ 待看</button>
@@ -1115,19 +1184,15 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
     if (!map) return;
     const { L } = atlas;
     const openId = [...markers].find(([, marker]) => marker.isPopupOpen())?.[0];
+    const referenceOpen = homeMarker?.isPopupOpen();
+    homeMarker = null;
     layer.clearLayers(); markers.clear();
     const list = mapHouses();
     const homeWasVisible = !$('#homeBtn').hidden;
-    if (homeWasVisible !== hasHome()) atlas.refreshHome();
+    if (homeWasVisible !== hasHome()) atlas.refreshHome?.();
     $('#homeBtn').hidden = !hasHome();
     $('#fitBtn').hidden = !list.some(hasPoint);
     $('#mapLegend').hidden = !list.some(hasPoint);
-    if (hasHome()) {
-      L.marker([HOME.lat, HOME.lng], {
-        icon: L.divIcon({ className: '', html: '<div class="home-pin">🏡 老家</div>', iconSize: null, iconAnchor: [36, 38] }),
-        zIndexOffset: 1000, title: '老家',
-      }).addTo(layer).bindPopup(() => `${esc(HOME.label)}<div class="pop-future">${esc(atlas.near(HOME.lat, HOME.lng))}</div>`);
-    }
     const pad = atlas.padding();
     const popupOptions = {
       maxWidth: Math.min(290, Math.max(190, map.getSize().x - 94)),
@@ -1135,6 +1200,13 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
       autoPanPaddingTopLeft: pad.paddingTopLeft,
       autoPanPaddingBottomRight: pad.paddingBottomRight,
     };
+    if (hasHome()) {
+      homeMarker = L.marker([HOME.lat, HOME.lng], {
+        icon: L.divIcon({ className: '', html: '<div class="home-pin">🏡 老家</div>', iconSize: null, iconAnchor: [36, 38] }),
+        zIndexOffset: 1000, title: '老家',
+      }).addTo(layer).bindPopup(() => referenceHTML(), popupOptions);
+      if (referenceOpen) homeMarker.openPopup();
+    }
     for (const h of list) {
       if (!hasPoint(h)) continue;
       const cls = `pin st-${esc(h.status)}${h.fav ? ' fav' : ''}${h.approx ? ' approx' : ''}`;
@@ -1143,6 +1215,10 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
         title: h.name,
         icon: L.divIcon({ className: '', html: `<div class="${cls}">${label}</div>`, iconSize: null, iconAnchor: [30, 34] }),
       }).bindPopup(() => popupHTML(h), popupOptions);
+      marker.on('popupopen', ({popup}) => {
+        const row = popup.getElement()?.querySelector('.walk-routes');
+        if (row) fillWalk(row,h,popup);
+      });
       marker.addTo(layer);
       markers.set(h.id, marker);
     }
@@ -1206,13 +1282,14 @@ import {walkingEstimate,distanceMeters,nearestConstruction} from './atlas/walk.j
   $('#homeBtn').onclick = () => {
     if (!atlas || !hasHome()) return;
     map.closePopup(); atlas.clear(); atlas.focus(HOME.lat, HOME.lng, 16);
+    homeMarker?.openPopup();
   };
   $('#fitBtn').onclick = () => {
     if (!atlas) return;
     map.closePopup(); atlas.clear(); fitAll();
   };
 
-  const APP_VERSION = 'v22';
+  const APP_VERSION = 'v23';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');

@@ -104,9 +104,17 @@ body:has(#detail:not([hidden])) #legend:not(.small){display:none}
 #detail .near:hover{color:var(--blue)}
 .near span{overflow:hidden;text-overflow:ellipsis}
 .near strong{font-weight:600}
-#detail .homeRef{grid-template-columns:24px auto 1fr;color:#315891}
-.homeRef strong{text-align:right;white-space:normal;line-height:1.5}
 .near small{display:block;color:#00717b;font-size:13px;white-space:normal}
+#detail .homeRef,#walkStops .stationRow{grid-template-columns:minmax(0,1fr) auto;gap:8px;line-height:1.45;white-space:normal}
+#detail .homeRef{color:#274b87;background:#edf4ff;border-radius:8px;padding:7px 10px;margin-top:5px;font-weight:600}
+#walkStops{font-size:13px;color:var(--muted)}
+#walkStops h3{margin:9px 0 0;color:#215cb7;font-size:13px;font-weight:700}
+#walkStops .walkSection+h3,#walkStops .building small{color:#00717b}
+#walkStops .stationRow{padding:5px 0}
+#walkStops .stationRow+.stationRow{border-top:1px solid var(--rule)}
+#walkStops .stationRow small,#detail .homeRef small{font-weight:400;color:var(--muted)}
+#detail .homeRef strong,#walkStops strong{text-align:right;font-variant-numeric:tabular-nums}
+#detail .walkHint{color:var(--muted);font-size:12px;line-height:1.5;margin:6px 0 13px}
 .meta{color:var(--muted);font-size:13px;line-height:1.5;margin:.5rem 0;white-space:normal}
 #detail .foot{display:flex;gap:8px;border-top:1px solid var(--rule);padding-top:12px;margin-top:7px}
 .primary,.soft,.outline{display:inline-flex;align-items:center;justify-content:center;gap:5px;font-weight:600;font-size:14px;padding:9px 12px;background:var(--blue);color:white;border-radius:9px;min-height:39px}

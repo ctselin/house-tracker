@@ -2,7 +2,7 @@ import {stages,stageKeys,unapproved,layerOf,sample,roadKey} from './transport.js
 import {layerKeys as keys,restoreLayers,serializeLayers,setStage,reconcileStages} from './rail-layers.js'
 import {isTransit,description,transitUI,searchTags} from './navigator.js'
 import {icon} from './icons.js'
-import {walkingEstimate} from './walk.js'
+import {walkRoutes,walkText} from './walk.js?v=23'
 import {load,renderer,contains} from './paint.js'
 const el=id=>document.getElementById(id), $$=s=>[...document.querySelectorAll(s)]
 const mobile=()=>matchMedia('(max-width:760px)').matches
@@ -113,8 +113,10 @@ function paint(){
 }
 el('layers').oninput=e=>{
  const r=e.target,k=r.dataset.slider;if(!k)return
+ const wasVisible=S.layers[k].o>0
  S.layers[k].o=+r.value;r.style.setProperty('--pc',r.value+'%');r.nextElementSibling.value=r.value+'%'
  paint();save()
+ if(k==='building'&&wasVisible!==(S.layers[k].o>0)&&S.choice&&!isTransit(S.choice.type))detail()
 }
 function ensure(k){
  const a=S.layers[k];if(!a)return
@@ -130,6 +132,7 @@ function toggle(k){
   if(k==='ramps')S.muted=S.muted.filter(id=>!D.roadById[id])}
  if(S.choice&&layerOf(S.choice)===k)closeDetail()
  refresh();save()
+ if(k==='building'&&S.choice&&!isTransit(S.choice.type))detail()
 }
 function togglePending(){
  const on=!unapproved.some(k=>S.layers[k].on)
@@ -222,6 +225,35 @@ function nearest(v,vs){
  return [near,closest]
 }
 let nearItems=[]
+function walkLabel(m){
+ const [time,meters]=walkText(m).split(' · ')
+ return `<strong>${esc(time)}<small>${esc(meters)}</small></strong>`
+}
+async function walkingDetail(v,target){
+ const building=S.layers.building.on&&S.layers.building.o>0
+ let routes
+ try{
+  routes=await walkRoutes(v,{muted:S.muted})
+ }catch{
+  target.textContent='步行路網載入失敗，請稍後再試。'
+  return
+ }
+ if(!target.isConnected||S.choice!==v)return
+ const group=list=>{
+  if(!list.length)return '<p class="meta">5 公里內未取得步行路線</p>'
+  return `<div class="walkSection">${list.map(s=>{
+   const p=s.project?D.futureStops.find(p=>p.project===s.project&&p.code===s.code):D.stations.find(p=>p.name===s.name)
+   if(!p)return ''
+   const index=nearItems.push(p)-1
+   const name=esc(s.name)+(s.project||s.name.endsWith('站')?'':'站')
+   const where=s.project?'概略站位':s.exit||'概略站位'
+   const phase=s.project?'building':'mrt'
+   return `<button class="near stationRow ${phase}" data-near="${index}"><span>
+    <b>${name}</b><small>${esc(s.code)} · ${esc(where)}</small>${s.forecast?`<small>${esc(s.forecast)}</small>`:''}</span>${walkLabel(s.distanceMeters)}</button>`
+  }).join('')}</div>`
+ }
+ target.innerHTML=`<h3>營運中</h3>${group(routes.operating)}${building?`<h3>興建中</h3>${group(routes.building)}`:''}`
+}
 const favId=v=>v.lat.toFixed(6)+','+v.lng.toFixed(6)
 const where=v=>D.districts.find(d=>contains(d.geometry,v.lng,v.lat))
 const nav=transitUI({D,S,el,esc,link,modal,select,save,refresh,ensure,tile,sw,closeDetail,coord,map,mobile,where,format,distance})
@@ -235,11 +267,7 @@ function detail(){
  if(v.type==='pin')desc=favId(v).replace(',',', ')
  const area=loc?loc.city+' '+loc.name:''
  const keep=favs.some(a=>a.id===favId(v))
- const near=[D.stations,D.parks,D.markets].map(vs=>nearest(v,vs))
- if(S.layers.building.on&&S.layers.building.o){
-  const sites=D.futureStops.filter(s=>s.stage==='building'&&!S.muted.includes(s.project))
-  if(sites.length)near.splice(1,0,nearest(v,sites))
- }
+ const near=[D.parks,D.markets].map(vs=>nearest(v,vs))
  if(S.layers.ramps.on){
   const options=D.ramps.filter(p=>S.dirs.includes(p.kind)&&!S.muted.includes(p.road)&&!p.name.includes('系統')&&!p.name.includes('轉接道'))
   for(const kind of S.dirs){
@@ -248,20 +276,24 @@ function detail(){
   }
  }
  nearItems=near.map(a=>a[0])
- const homeWalk=embedded?window.homeAtlas?.homeWalk?.(v.lat,v.lng):''
+ const ref=embedded&&window.homeAtlas?.qiyan?.()
  el('detail').innerHTML=`<div class="between"><span class="meta">${esc(area)} · ${esc(v.kind||defs[v.type][0])}</span><button class="close" data-action="dismiss" aria-label="關閉資訊">${icon('close')}</button></div>
   <h2>${esc(title)}</h2><p class="more">${esc(desc)} ${v.url?link(v.url,'查看公告'):''}</p>
-  <div class="between"><strong style="font-size:14px">最近設施</strong><span class="meta">${homeWalk||nearItems.some(p=>p.forecast)?'步行估算與直線距離':'直線距離'}</span></div>
+  <div class="between"><strong style="font-size:14px">步行到捷運</strong><span class="meta">沿路網估算</span></div>
+  <div id="walkStops" aria-live="polite">正在查詢步行路線…</div>
+  ${ref?`<div class="near homeRef"><span>老家到奇岩站<small>${esc(ref.exit)} 號出口</small></span>${walkLabel(ref.distanceMeters)}</div>`:''}
+  <p class="walkHint">每分鐘 60–80 公尺，不含等紅燈或進站時間。</p>
+  <div class="between"><strong style="font-size:14px">最近設施</strong><span class="meta">直線距離</span></div>
   ${near.map(([p,d],i)=>{
     const [,symbol,tone]=defs[layerOf(p)]
-    const name=p.forecast?`興建中 · ${esc(p.code)} ${esc(p.name)}<small>${esc(p.forecast.text)}</small>`:esc(p.name)+(p.type==='ramps'?p.kind:i===0&&!p.name.endsWith('站')?'站':'')
-    const home=i===(nearItems[1]?.forecast?1:0)&&homeWalk?`<div class="near homeRef"><span style="color:#315891">${icon('pin')}</span><span>到老家</span><strong>${esc(homeWalk)}</strong></div>`:''
-    return `<button class="near" data-near="${i}"><span style="color:${tone}">${icon(symbol)}</span><span>${name}</span><strong>${p.forecast?walkingEstimate(d):format(d)}</strong></button>${home}`
+    const name=esc(p.name)+(p.type==='ramps'?p.kind:'')
+    return `<button class="near" data-near="${i}"><span style="color:${tone}">${icon(symbol)}</span><span>${name}</span><strong>${format(d)}</strong></button>`
   }).join('')}
   ${nearItems.some(p=>p.kind==='入口'||p.kind==='出口')?'<p class="meta">匝道距離量到主線交接處，實際車程依道路動線而定。</p>':''}
   <div class="filter" style="align-items:center;padding:7px 0"><span class="meta">半徑　</span>${[500,800,1000].map(n=>`<button data-radius="${n}" class="${S.radius===n?'active':''}">${n} m</button>`).join('')}</div>
   <div class="foot"><button class="${keep?'soft':'outline'}" data-action="favorite">${icon('bookmark')}${keep?'已收藏':'收藏'}</button><button class="primary" data-action="share">複製地點連結</button></div>`
  el('detail').hidden=false;el('detail').scrollTop=0
+ walkingDetail(v,el('walkStops'))
 }
 function fold(){if(mobile())el('panel').classList.remove('open');else document.body.classList.add('folded')}
 function expand(){if(mobile())el('panel').classList.add('open');document.body.classList.remove('folded');closeDetail();dismissSearch()}
@@ -333,11 +365,12 @@ function showDistance(){
 }
 function info(){
  const sourceList=(name,note,sources)=>`<h3>${esc(name)}</h3><p>${esc(note)}</p><div class="sources">${sources.map(a=>link(a.url,a.name)).join('')}</div>`
- modal('圖資說明',`<p>點地圖查看最近設施。步行距離以直線距離的 1.3 倍估算，每分鐘步行 80 公尺，未考慮實際路口、河川或出入口。其他距離為直線距離。搜尋支援收錄的地名、站碼與經緯度。</p>
+ modal('圖資說明',`<p>點地圖查看最近設施。捷運依可步行路網距離排序，營運中和興建中各列最多兩站，最遠 5 公里。以每分鐘 60–80 公尺換算，未計等紅燈、進站和臨時改道。其他設施標示直線距離。</p>
+ ${sourceList('步行路網與車站出入口','沿 OpenStreetMap 街巷與步道計算到站口的最短路徑。起點與出入口會接到附近道路，可能與實際大門有落差。未有可靠出口的輕軌站和興建中車站採概略站位，施工期間通行狀況可能不同。',[{name:'北捷車站出入口',url:'https://data.taipei/dataset/detail?id=cfa4778c-62c1-497b-b704-756231de348b'},{name:'桃捷車站出入口',url:'https://opendata.tycg.gov.tw/datalist/6a201c67-0019-48c3-ad7a-ba78d19fa2c6'},{name:'© OpenStreetMap contributors · ODbL 1.0',url:'https://www.openstreetmap.org/copyright'}])}
  ${sourceList('底圖與 48 個行政區','街道地圖採用 OpenStreetMap 的道路、綠地與水系。行政區界使用 114 年 3 月 18 日版簡化圖形。',[{name:'© OpenStreetMap contributors · ODbL 1.0',url:'https://www.openstreetmap.org/copyright'},{name:'Geofabrik 臺灣圖資',url:'https://download.geofabrik.de/asia/taiwan.html'},{name:'內政部國土測繪中心 · 鄉鎮市區界線',url:'https://data.gov.tw/dataset/7441'},{name:'政府資料開放授權條款第 1 版',url:'https://data.gov.tw/license'}])}
  ${D.sources.map(({note,sources},i)=>sourceList(['捷運與輕軌 · '+D.lines.length+' 組路線','重劃與開發 · '+D.zones.length+' 案',D.parks.length.toLocaleString()+' 處公園與 '+D.markets.length+' 處市場'][i],note,sources)).join('')}
  ${sourceList('高速公路、快速道路與匝道','使用 OpenStreetMap 主線、匝道單向連接及出口節點整理。限北北基及鄰近路段，含市區高架與快速幹道。點位為匯入或分流處，非導航入口，可能有遺漏。請依現場標誌通行。',D.roadSources)}
- <h3>未來捷運與增站</h3><p>依主管機關公開進度整理，資料檢視日期為 2026 年 12 月 30 日。站名、站碼與走向可能調整。點選計畫可查看資料日期和階段。營運中與興建中車站的直線距離分開計算，未來站位為概略位置。</p>
+ <h3>未來捷運與增站</h3><p>依主管機關公開進度整理，資料檢視日期為 2026 年 12 月 30 日。站名、站碼與走向可能調整。點選計畫可查看資料日期和階段。未來站位為概略位置。</p>
  <div class="sources">${D.future.map(v=>link(v.url,v.name)).join('')}</div>
  <p>本圖非即時資料，供初步選區使用。實際界線及開發進度請以主管機關最新公告為準。興建中車站預設顯示所屬路段的目標工期，有個別標案資料時另列。實際通車時間可能不同。</p>`)
 }
@@ -434,23 +467,18 @@ const mode=new URLSearchParams(location.search).get('view')
 if(['rail','road','confirmed'].includes(mode)){preset(mode);history.replaceState(null,'',location.pathname)}
 if(mode==='layers')expand()
 if(embedded){
- const stations=D.futureStops.filter(v=>v.stage==='building')
  const clear=()=>{
   if(S.measuring)measurement(false)
   el('panel').classList.remove('open')
   dismissSearch();closeDetail()
  }
  window.homeAtlas={
-  map,L,expand,clear,onPlace:null,homeWalk:null,
+  map,L,expand,clear,onPlace:null,qiyan:null,
   refreshHome(){if(S.choice&&!isTransit(S.choice.type))detail()},
   focus(lat,lng,z){clear();around([lat,lng],z)},
   padding(){
    const side=mobile()||document.body.classList.contains('folded')?0:el('panel').offsetWidth+22
    return {paddingTopLeft:[side+42,100],paddingBottomRight:[70,Math.min(135,map.getSize().y*.25)],maxZoom:16}
-  },
-  near(lat,lng){
-   const [v,d]=nearest({lat,lng},stations)
-   return v?`興建中 · ${v.code} ${v.name} · ${walkingEstimate(d)} · ${v.forecast.text}`:''
   }
  }
  window.dispatchEvent(new Event('atlas-ready'))

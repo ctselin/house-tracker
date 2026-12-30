@@ -180,10 +180,17 @@ td.best { color: var(--brand); font-weight: 800; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* ---------- key stats ---------- */
-.dist { color: var(--brand); font-size: 13px; margin-top: 3px; font-weight: 600; }
-.construction-walk:empty { display: none; }
-.dist.home-walk { color: #315891; }
-.construction-walk, .home-walk { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.walking { margin: 8px 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.walk-group { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 7px; padding: 5px 0; }
+.walk-group + .walk-group { border-top: 1px solid var(--line); }
+.walk-group > b { padding: 2px 5px; font-size: 12px; font-weight: 600; border-radius: 5px; color: #1d6453; background: #e3f4ec; }
+.walk-group.building > b { color: #056370; background: #e0f4fa; }
+.walk-stop, .home-walk { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 6px; }
+.walk-stop + .walk-stop { margin-top: 5px; }
+.walk-stop strong, .home-walk strong { font-weight: 600; white-space: nowrap; }
+.walk-stop small, .walk-note { flex-basis: 100%; color: var(--muted); font-size: 13px; }
+.home-walk { margin-top: 3px; padding: 6px 8px; color: #274b87; background: #edf4ff; border-radius: 7px; }
+.home-walk small { flex-basis: 100%; font-size: 12px; color: #48628b; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0 6px; }
 .stat {
   background: #f4f6f5; border-radius: 9px; padding: 6px 2px 5px; text-align: center;
@@ -273,7 +280,6 @@ body:has(.mapview:not(.hidden)) { overflow: hidden; }
 .sc-other { font-size: 13px; padding: 3px 0; }
 .sc-other b { background: #fbe3e7; color: #b02a43; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
 /* ---------- MRT + firms ---------- */
-.dist small { font-weight: 400; color: var(--muted); }
 .firms { margin: 8px 0; background: #f6f4ef; border: 1px solid #e6e0d2; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 .firms-title { font-weight: 700; font-size: 13px; color: #6b5a3a; margin-bottom: 2px; }
 .firm { padding: 5px 0; border-top: 1px dashed #e0d9c8; }

@@ -8,7 +8,16 @@
 #map .leaflet-popup-content button { white-space: normal; }
 #map .leaflet-popup-content-wrapper { border-radius: 15px; }
 #map .leaflet-popup-close-button { font-size: 20px; }
-#map .pop-future { margin: 6px 0; font-size: 14px; color: #04626b; background: #ebf8f7; padding: 5px 8px; border-radius: 6px; }
+#map .walking, #map .home-walk { margin: 6px 0; font-size: 14px; line-height: 1.4; }
+#map .walk-group { padding: 3px 0; }
+#map .walk-group > b { font-size: 13px; color: #1d6453; }
+#map .walk-group.building > b { color: #056370; }
+#map .walk-stop, #map .home-walk { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1px 6px; }
+#map .walk-stop + .walk-stop { margin-top: 4px; }
+#map .walk-stop small, #map .walk-note { flex-basis: 100%; color: #57667d; font-size: 13px; }
+#map .walk-stop strong, #map .home-walk strong { font-weight: 600; }
+#map .home-walk { padding: 5px 8px; border-radius: 7px; color: #274b87; background: #edf4ff; }
+#map .home-walk small { flex-basis: 100%; font-size: 12px; color: #48628b; }
 #map .pop-title { padding-right: 8px; line-height: 1.4; }
 .pin {
   position: relative; display: inline-block; white-space: nowrap;
