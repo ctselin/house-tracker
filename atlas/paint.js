@@ -1,44 +1,9 @@
 // Offline basemap and overlays share Leaflet's Web Mercator projection.
 import {prepare,createPlot} from './transport.js'
-const fact=2**18, scale0=256*fact/360
-const world=(lng,lat)=>[(lng-121)*scale0,scale0*(25-Math.asinh(Math.tan(lat*Math.PI/180))*180/Math.PI)]
+import {world,scale0} from './basemap.js?v=26'
 const font='"Microsoft JhengHei","PingFang TC",system-ui,sans-serif'
-const streetNames=['wood','field','built','park','bank','sea','River','water','lane','road','major','rail','freeway']
-const detailNames=['wood','field','built','park','lane']
 const offset=world(121,25)
-const style={
- wood:['#c5dfc8'],field:['#dcead0'],park:['#b0dcb9'],built:['#dedfe5'],bank:['#efe6d0'],water:['#91c9e9'],sea:['#91c9e9'],
- River:[null,'#91c9e9',1.7],lane:[null,'#fff',1.35],road:[null,'#fff',2.7],major:[null,'#fff',4.7],rail:[null,'#c1c5ce',1.1],freeway:[null,'#fff5cf',3.8]
-}
 const loadJSON=async name=>{const r=await fetch('./data/'+name+'.json');if(!r.ok)throw Error(name);return r.json()}
-const pack=(path,bounds)=>({path,bounds})
-function binPaths(buf){
- const view=new DataView(buf),groups=new Map()
- let i=0
- function delta(){
-   let a=0,b=0,c
-   do{c=view.getUint8(i++);a|=(c&127)<<b;b+=7}while(c&128)
-   return (a>>>1)^-(a&1)
- }
- while(i<buf.byteLength){
-  let end=view.getUint32(i,true)+i+4;i+=4
-  let x=0,y=0,start=true,cell
-  while(i<end){
-    x+=delta();y+=delta()
-    let [a,b]=world(121+x/1e5,25+y/1e5)
-    if(start){
-      const k=Math.floor(a/5400)+','+Math.floor(b/5400)
-      if(!groups.has(k))groups.set(k,pack(new Path2D(),[a,b,a,b]))
-      cell=groups.get(k)
-      cell.path.moveTo(a,b)
-      start=false
-    }else cell.path.lineTo(a,b)
-    let d=cell.bounds
-    d[0]=Math.min(d[0],a);d[1]=Math.min(d[1],b);d[2]=Math.max(d[2],a);d[3]=Math.max(d[3],b)
-  }
- }
- return [...groups.values()]
-}
 function pathFrom(paths){
  let p=new Path2D()
  for(const path of paths)path.forEach(([lng,lat],i)=>p[i?'lineTo':'moveTo'](...world(lng,lat)))
@@ -56,34 +21,19 @@ export function contains(g,lng,lat){
  function poly(p){return ring(p[0])&&!p.slice(1).some(ring)}
  return g && (g.type==='Polygon'?poly(g.coordinates):g.coordinates.some(poly))
 }
-async function loadPath(base,k){
- const response=await fetch('data/'+k+'.bin')
- if(!response.ok)throw Error(k)
- base[k]=binPaths(await response.arrayBuffer())
-}
-// Search and pin placement need all places, but can run before fine street detail.
-export async function loadDetails(D){
- const tasks=detailNames.map(k=>()=>loadPath(D.base,k))
- tasks.push(async()=>{
-  const labels=await loadJSON('streets')
+// Search and pin placement need all places, but can run before street names.
+export async function loadLabels(D){
+ const get=()=>loadJSON('streets')
+ try{
+  const labels=await get().catch(()=>new Promise(resolve=>setTimeout(resolve,1500)).then(get))
   D.labels=labels.map(([n,x,y,a,k,d])=>[n,...world(x,y),a,k,d])
- })
- // Retry only the unavailable file, keeping any layers already decoded.
- const results=await Promise.allSettled(tasks.map(async task=>{
-  try{await task()}
-  catch{
-   await new Promise(resolve=>setTimeout(resolve,1500))
-   await task()
-  }
- }))
- return results.every(r=>r.status==='fulfilled')
+  return true
+ }catch{return false}
 }
 export async function load(){
- const base=Object.fromEntries(streetNames.map(k=>[k,[]]))
  const [mrt,admin,land,amenities,files,roadData]=await Promise.all([
   ...['mrt','districts','zones','amenities'].map(loadJSON),
-  Promise.all(['future-tpe','future-west','future-east','future-airport'].map(loadJSON)),loadJSON('roads'),
-  ...streetNames.filter(k=>!detailNames.includes(k)).map(k=>loadPath(base,k))
+  Promise.all(['future-tpe','future-west','future-east','future-airport'].map(loadJSON)),loadJSON('roads')
  ])
  const districts=admin.features.map(({properties,geometry})=>({...properties,geometry,type:'districts',p:geoPaths(geometry)}))
  const zones=land.zones.map(v=>({...v,type:'zones',p:v.geometry&&geoPaths(v.geometry)}))
@@ -104,7 +54,7 @@ export async function load(){
  const transport=prepare({files,roadData,world,pathFrom})
  const places=[...districts,...zones,...stations,...transport.future,...transport.roads,...transport.ramps,...transport.futureStops,...amenities.parks,...amenities.markets]
  for(const p of places)p.xy=world(p.lng,p.lat)
- return {...transport,lines,districts,zones,stations,parks:amenities.parks,markets:amenities.markets,places,base,labels:[],sources:[mrt,land,amenities]}
+ return {...transport,lines,districts,zones,stations,parks:amenities.parks,markets:amenities.markets,places,labels:[],sources:[mrt,land,amenities]}
 }
 function round(ctx,x,y,w,h,r,fill,stroke){
  ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill()
@@ -119,10 +69,8 @@ const priority='台北車站 板橋 東門 大安 市政府 南港 西門 中山
 export function renderer(map,canvas,D,S){
  const c=canvas.getContext('2d')
  const transit=createPlot(D,S,c,world)
- const cache=document.createElement('canvas')
- // This dense street layer is only read back into the display canvas.
- const b=cache.getContext('2d',{alpha:false,willReadFrequently:true})
- let frame=0,settle=0,paused=false,hits=[],prev='',origin
+ let last=0,cost=0
+ let frame=0,settle=0,paused=false,hits=[],origin
  let z,w,h,s,tx,ty,ratio,blocked,padX=0,padY=0
  canvas.style.transformOrigin='0 0'
  function resize(surface,width,height){
@@ -142,39 +90,13 @@ export function renderer(map,canvas,D,S){
    if(halo)c.strokeText(n,x,y)
    c.fillStyle=color;c.fillText(n,x,y)
  }
- function drawBase(){
-  const id=[tx,ty,w,h,ratio,s].join('/')
-  if(id===prev)return
-  prev=id
-  resize(cache,canvas.width,canvas.height)
-  reset(b);b.fillStyle='#e9e9e7';b.fillRect(0,0,w,h)
-  proj(b)
-  const size=Math.min(2.5,Math.max(.44,2**((z-12.65)*.39)))
-  for(const kind of streetNames){
-   if(kind==='lane' && z<11.3)continue
-   const [fill,stroke,lw]=style[kind]
-   const paths=D.base[kind].filter(({bounds:[a,d,g,f]})=>g*s+tx>=-8&&f*s+ty>=-8&&a*s+tx<w+8&&d*s+ty<h+8)
-   if(fill){
-    b.fillStyle=fill
-    for(const part of paths)b.fill(part.path,'evenodd')
-   }else{
-    if(kind==='major'||kind==='freeway'||kind==='road'&&z>=14){
-     b.strokeStyle=kind==='freeway'?'#d6caa6':'#ced2d2'
-     b.lineWidth=(lw*size+1.3)/s
-     for(const part of paths)b.stroke(part.path)
-    }
-    b.strokeStyle=stroke;b.lineWidth=lw*size/s
-    for(const part of paths)b.stroke(part.path)
-   }
-  }
- }
  function paint(){
-  frame=0;const m=map.getSize()
+  frame=0;const m=map.getSize(),began=performance.now()
   // An embedded map is zero-sized while its parent shows the house list.
   if(!m.x||!m.y)return
   // Draw a small margin for panning, included in the same pixel budget.
-  padX=Math.min(260,Math.ceil(m.x*.14))
-  padY=Math.min(160,Math.ceil(m.y*.14))
+  padX=Math.min(260,Math.ceil(m.x*.2))
+  padY=Math.min(160,Math.ceil(m.y*.2))
   w=m.x+2*padX;h=m.y+2*padY;z=map.getZoom();s=2**(z-18)
   canvas.style.left=-padX+'px';canvas.style.top=-padY+'px'
   canvas.style.width=w+'px';canvas.style.height=h+'px'
@@ -182,14 +104,11 @@ export function renderer(map,canvas,D,S){
   // and hit targets stay in CSS pixels regardless of raster resolution.
   ratio=Math.min(2,devicePixelRatio||1,4096/Math.max(w,h),Math.sqrt(4000000/(w*h)))
   resize(canvas,Math.max(1,Math.floor(w*ratio)),Math.max(1,Math.floor(h*ratio)))
-  canvas.style.transform=''
+  place(1,0,0)
   origin=map.latLngToContainerPoint([25,121])
   tx=origin.x+padX-offset[0]*s;ty=origin.y+padY-offset[1]*s
   reset(c);c.clearRect(0,0,w,h);blocked=[];hits=[]
   const opacity=k=>S.layers[k].on?S.layers[k].o/100:0
-  if(opacity('base')){
-   drawBase();c.globalAlpha=opacity('base');c.drawImage(cache,0,0,w,h);c.globalAlpha=1
-  }
   proj(c)
   if(opacity('districts')){
    c.globalAlpha=opacity('districts');c.strokeStyle='#55667f';c.lineWidth=1.3/s;c.setLineDash([5/s,5/s])
@@ -332,6 +251,13 @@ export function renderer(map,canvas,D,S){
    c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x-3,y-5,x-14,y-13,x-14,y-23);c.arc(x,y-23,14,Math.PI,Math.PI*2);c.bezierCurveTo(x+14,y-13,x+3,y-5,x,y)
    c.fillStyle='#255bec';c.fill();c.lineWidth=2;c.strokeStyle='white';c.stroke();dot(c,x,y-23,5.5,'white')
   }
+  last=performance.now();cost=last-began
+ }
+ // The canvas sits in a Leaflet pane, below the markers. The browser drags that
+ // pane; cancel its offset so the canvas stays in map-container coordinates.
+ function place(k,x,y){
+  const pane=map.containerPointToLayerPoint([0,0])
+  canvas.style.transform=`matrix(${k},0,0,${k},${x+pane.x},${y+pane.y})`
  }
  function hit({x,y},p){
    // Hit testing must use the current map coordinates, including just after zoom.
@@ -354,28 +280,29 @@ export function renderer(map,canvas,D,S){
   clearTimeout(settle);settle=0
   if(!paused&&!frame)frame=requestAnimationFrame(paint)
  }
- // Keep the previous raster aligned with Leaflet's moving marker pane.
- // Repaint only after the gesture settles or the view leaves that raster.
+ // Keep the previous lines aligned with the tiles and markers. Repaint once the
+ // gesture settles; past the drawn margin, repaint only as often as is cheap.
  function move(){
-  if(paused||frame)return
+  if(paused)return
   if(!origin)return draw()
   const k=map.getZoomScale(map.getZoom(),z)
   const next=map.latLngToContainerPoint([25,121])
   const x=next.x+padX-k*(origin.x+padX),y=next.y+padY-k*(origin.y+padY)
-  if(k>2.5||x>padX||y>padY||x+k*w<w-padX||y+k*h<h-padY)return draw()
-  canvas.style.transform=`matrix(${k},0,0,${k},${x},${y})`
+  place(k,x,y)
+  if(frame)return
+  const outside=x>padX||y>padY||x+k*w<w-padX||y+k*h<h-padY
+  if(outside&&performance.now()-last>Math.max(250,cost*8))return draw()
   clearTimeout(settle)
-  settle=setTimeout(draw,120)
+  settle=setTimeout(draw,160)
  }
  function suspend(){
   paused=true
   clearTimeout(settle);settle=0
   cancelAnimationFrame(frame);frame=0
-  origin=null;prev='';hits=[]
+  origin=null;hits=[]
   canvas.style.transform=''
-  resize(canvas,0,0);resize(cache,0,0)
+  resize(canvas,0,0)
  }
- function redrawBase(){prev='';draw()}
- for(const surface of [canvas,cache])surface.addEventListener('contextrestored',redrawBase)
- return {draw,move,hit,redrawBase,suspend,resume(){paused=false;draw()}}
+ canvas.addEventListener('contextrestored',draw)
+ return {draw,move,hit,suspend,resume(){paused=false;draw()}}
 }

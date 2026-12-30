@@ -1,6 +1,5 @@
 /* Embedded map uses the atlas Leaflet instance, including its popup pane. */
-#map { background: transparent; z-index: 2; }
-#drawing { z-index: 1; }
+#map { background: transparent; }
 #map .leaflet-marker-pane, #map .leaflet-popup-pane {
   --brand: #1f6f5c; --brand-light: #e6f2ee; --line: #e3e6e4; --fav: #e0435b; --text: #192337;
 }

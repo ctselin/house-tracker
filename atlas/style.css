@@ -19,7 +19,8 @@ h3{font-size:16px}
 #stage{isolation:isolate;background:#fafbfc}
 #map{background:transparent;cursor:grab;z-index:1}
 #map.leaflet-drag-target,#map:active{cursor:grabbing}
-#drawing{z-index:2;pointer-events:none}
+#drawing{pointer-events:none}
+.baseTiles .leaflet-tile{width:257px!important;height:257px!important}
 #credits{display:flex;align-items:center;position:absolute;bottom:0;right:0;z-index:3;font:12px/1.5 system-ui;color:#344154;background:#ffffffd9;padding:0 7px;gap:6px;border-top-left-radius:6px}
 #credits a{color:inherit}
 #scale{padding:0 3px;border:1px solid #59657a;border-top:0;font-size:12px;text-align:center;line-height:1.05}

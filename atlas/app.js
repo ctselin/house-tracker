@@ -3,7 +3,8 @@ import {layerKeys as keys,restoreLayers,serializeLayers,setStage,reconcileStages
 import {isTransit,description,transitUI,searchTags} from './navigator.js'
 import {icon} from './icons.js'
 import {walkRoutes,walkText} from './walk.js?v=23'
-import {load,loadDetails,renderer,contains} from './paint.js?v=25'
+import {load,loadLabels,renderer,contains} from './paint.js?v=26'
+import {baseLayer} from './base-layer.js?v=26'
 const el=id=>document.getElementById(id), $$=s=>[...document.querySelectorAll(s)]
 const mobile=()=>matchMedia('(max-width:760px)').matches
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -56,6 +57,12 @@ reconcileStages(S,D)
 let favs=read(bookmarks,[])
 const save=()=>{try{localStorage.setItem(storage,JSON.stringify({layers:S.layers,ids:S.ids,featured:S.featured,muted:S.muted,dirs:S.dirs}))}catch{}}
 const map=L.map('map',{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:92,minZoom:10,maxZoom:18,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false,maxBounds:[[24.65,121.07],[25.42,122.12]],maxBoundsViscosity:.93}).setView([25.049,121.52],12.5)
+// Street tiles, then the transit canvas, then house markers and popups.
+const linesPane=map.createPane('lines')
+linesPane.style.zIndex=350;linesPane.style.pointerEvents='none'
+linesPane.append(el('drawing'))
+const streetsFailed=()=>toast('部分街道圖資載入失敗，請重新整理再試。')
+const streets=baseLayer(L,ok=>{if(!ok)streetsFailed()})
 const painter=renderer(map,el('drawing'),D,S)
 const coord=v=>[v.lat,v.lng]
 const format=n=>n<1000?Math.round(n)+' 公尺':(n/1000).toFixed(n>=10000?1:2)+' 公里'
@@ -111,6 +118,7 @@ function refresh(){
  legend();paint()
 }
 function paint(){
+ streets.setOpacity(S.layers.base.o/100)
  painter.draw()
 }
 el('layers').oninput=e=>{
@@ -464,11 +472,12 @@ function preset(mode){
  for(const k of ['freeway','express','ramps','mrt',...stageKeys])if(S.layers[k].on)ensure(k)
  closeDetail();refresh();save();if(mobile())fold()
 }
+streets.addTo(map)
 scale();refresh()
-// Publish the usable map first, then fill in street names and smaller roads.
+// Publish the usable map first, then fill in street names.
 async function addDetails(){
- if(!await loadDetails(D))toast('部分街道圖資載入失敗，請重新整理再試。')
- painter.redrawBase()
+ if(!await loadLabels(D))streetsFailed()
+ painter.draw()
 }
 requestAnimationFrame(()=>requestAnimationFrame(addDetails))
 const mode=new URLSearchParams(location.search).get('view')
@@ -482,7 +491,8 @@ if(embedded){
  }
  window.homeAtlas={
   map,L,expand,clear,onPlace:null,qiyan:null,
-  suspend:painter.suspend,resume:painter.resume,
+  suspend(){streets.remove();painter.suspend()},
+  resume(){streets.addTo(map);painter.resume()},
   refreshHome(){if(S.choice&&!isTransit(S.choice.type))detail()},
   focus(lat,lng,z){clear();around([lat,lng],z)},
   padding(){
