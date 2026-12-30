@@ -3,7 +3,7 @@ import {layerKeys as keys,restoreLayers,serializeLayers,setStage,reconcileStages
 import {isTransit,description,transitUI,searchTags} from './navigator.js'
 import {icon} from './icons.js'
 import {walkRoutes,walkText} from './walk.js?v=23'
-import {load,renderer,contains} from './paint.js'
+import {load,loadDetails,renderer,contains} from './paint.js?v=24'
 const el=id=>document.getElementById(id), $$=s=>[...document.querySelectorAll(s)]
 const mobile=()=>matchMedia('(max-width:760px)').matches
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -463,6 +463,12 @@ function preset(mode){
  closeDetail();refresh();save();if(mobile())fold()
 }
 scale();refresh()
+// Publish the usable map first, then fill in street names and smaller roads.
+async function addDetails(){
+ if(!await loadDetails(D))toast('部分街道圖資載入失敗，請重新整理再試。')
+ painter.redrawBase()
+}
+requestAnimationFrame(()=>requestAnimationFrame(addDetails))
 const mode=new URLSearchParams(location.search).get('view')
 if(['rail','road','confirmed'].includes(mode)){preset(mode);history.replaceState(null,'',location.pathname)}
 if(mode==='layers')expand()

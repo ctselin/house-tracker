@@ -4,6 +4,7 @@ const fact=2**18, scale0=256*fact/360
 const world=(lng,lat)=>[(lng-121)*scale0,scale0*(25-Math.asinh(Math.tan(lat*Math.PI/180))*180/Math.PI)]
 const font='"Microsoft JhengHei","PingFang TC",system-ui,sans-serif'
 const streetNames=['wood','field','built','park','bank','sea','River','water','lane','road','major','rail','freeway']
+const detailNames=['wood','field','built','park','lane']
 const offset=world(121,25)
 const style={
  wood:['#c5dfc8'],field:['#dcead0'],park:['#b0dcb9'],built:['#dedfe5'],bank:['#efe6d0'],water:['#91c9e9'],sea:['#91c9e9'],
@@ -55,13 +56,35 @@ export function contains(g,lng,lat){
  function poly(p){return ring(p[0])&&!p.slice(1).some(ring)}
  return g && (g.type==='Polygon'?poly(g.coordinates):g.coordinates.some(poly))
 }
+async function loadPath(base,k){
+ const response=await fetch('data/'+k+'.bin')
+ if(!response.ok)throw Error(k)
+ base[k]=binPaths(await response.arrayBuffer())
+}
+// Search and pin placement need all places, but can run before fine street detail.
+export async function loadDetails(D){
+ const tasks=detailNames.map(k=>()=>loadPath(D.base,k))
+ tasks.push(async()=>{
+  const labels=await loadJSON('streets')
+  D.labels=labels.map(([n,x,y,a,k,d])=>[n,...world(x,y),a,k,d])
+ })
+ // Retry only the unavailable file, keeping any layers already decoded.
+ const results=await Promise.allSettled(tasks.map(async task=>{
+  try{await task()}
+  catch{
+   await new Promise(resolve=>setTimeout(resolve,1500))
+   await task()
+  }
+ }))
+ return results.every(r=>r.status==='fulfilled')
+}
 export async function load(){
- const [mrt,admin,land,amenities,labels,files,roadData,...paths]=await Promise.all([
-  ...['mrt','districts','zones','amenities','streets'].map(loadJSON),
+ const base=Object.fromEntries(streetNames.map(k=>[k,[]]))
+ const [mrt,admin,land,amenities,files,roadData]=await Promise.all([
+  ...['mrt','districts','zones','amenities'].map(loadJSON),
   Promise.all(['future-tpe','future-west','future-east','future-airport'].map(loadJSON)),loadJSON('roads'),
-  ...streetNames.map(async k=>binPaths(await (await fetch('data/'+k+'.bin')).arrayBuffer()))
+  ...streetNames.filter(k=>!detailNames.includes(k)).map(k=>loadPath(base,k))
  ])
- const base=Object.fromEntries(streetNames.map((k,i)=>[k,paths[i]]))
  const districts=admin.features.map(({properties,geometry})=>({...properties,geometry,type:'districts',p:geoPaths(geometry)}))
  const zones=land.zones.map(v=>({...v,type:'zones',p:v.geometry&&geoPaths(v.geometry)}))
  const lines=mrt.lines.map(l=>({...l,p:pathFrom(l.paths)}))
@@ -81,7 +104,7 @@ export async function load(){
  const transport=prepare({files,roadData,world,pathFrom})
  const places=[...districts,...zones,...stations,...transport.future,...transport.roads,...transport.ramps,...transport.futureStops,...amenities.parks,...amenities.markets]
  for(const p of places)p.xy=world(p.lng,p.lat)
- return {...transport,lines,districts,zones,stations,parks:amenities.parks,markets:amenities.markets,places,base,labels:labels.map(([n,x,y,a,k,d])=>[n,...world(x,y),a,k,d]),sources:[mrt,land,amenities]}
+ return {...transport,lines,districts,zones,stations,parks:amenities.parks,markets:amenities.markets,places,base,labels:[],sources:[mrt,land,amenities]}
 }
 function round(ctx,x,y,w,h,r,fill,stroke){
  ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill()
@@ -305,5 +328,5 @@ export function renderer(map,canvas,D,S){
    return found
  }
  function draw(){if(!frame)frame=requestAnimationFrame(paint)}
- return {draw,hit}
+ return {draw,hit,redrawBase(){prev='';draw()}}
 }

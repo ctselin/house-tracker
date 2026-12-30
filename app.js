@@ -1,4 +1,3 @@
-import {walkText,walkRoutes} from './atlas/walk.js?v=23'
 (() => {
   const KEY = 'house-tracker-v1';
   const REMOTE = 'https://api.github.com/repos/ctselin/house-tracker-data/contents/houses.json';
@@ -30,16 +29,22 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
 
   // ---------- storage ----------
   function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
+    try {
+      const data = JSON.parse(localStorage.getItem(KEY));
+      return Array.isArray(data) ? data : [];
+    } catch { return []; }
   }
-  function saveLocal() {
-    localStorage.setItem(KEY, JSON.stringify(all));
+  function refreshData() {
     houses = all.filter((h) => !h.deleted && !h.type);
     comments = all.filter((c) => !c.deleted && c.type === 'comment').sort((a, b) => a.created - b.created);
     photos = all.filter((p) => !p.deleted && p.type === 'photo').sort((a, b) => a.created - b.created);
     scores = all.filter((s) => !s.deleted && s.type === 'score');
     render();
     if (map && !$('#mapView').classList.contains('hidden')) drawMarkers();
+  }
+  function saveLocal(json = JSON.stringify(all)) {
+    localStorage.setItem(KEY, json);
+    refreshData();
   }
   function save() { saveLocal(); queueSync(); }
   function touch(h) { h.updated = Date.now(); if (me) h.by = me; }
@@ -52,7 +57,13 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(bin);
   };
-  const b64ToUtf8 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+  function b64ToUtf8(s) {
+    if (Uint8Array.fromBase64) return new TextDecoder().decode(Uint8Array.fromBase64(s));
+    const bin = atob(s);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
 
   let sha = null, syncing = false, again = false, syncTimer = null, lastSync = 0;
 
@@ -100,13 +111,21 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
         if (token !== sessionToken) break;
         const remote = JSON.parse(b64ToUtf8(j.content));
         if (!Array.isArray(remote) || !j.sha) throw new Error('家庭資料格式錯誤');
+        const firstSync = !sha;
         sha = j.sha;
         loadReference();
         const merged = merge(remote, all);
         const rmap = new Map(remote.map((h) => [h.id, h.updated || 0]));
         const needPush = merged.some((h) => rmap.get(h.id) !== (h.updated || 0));
-        all = merged;
-        saveLocal();
+        // Preserve expanded details, scroll position and drafts on a no-op sync.
+        // Compare the full records, including edits made without a new timestamp.
+        const json = JSON.stringify(merged);
+        if (json !== JSON.stringify(all)) {
+          all = merged;
+          saveLocal(json);
+        } else if (firstSync && map && !mapView.classList.contains('hidden')) {
+          drawMarkers();
+        }
         if (!needPush) break;
         const put = await api('PUT', {
           message: `更新看房資料${me ? '（' + me + '）' : ''}`,
@@ -117,6 +136,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
         if (put.ok) { const stored = await put.json(); if (token === sessionToken) sha = stored.content.sha; break; }
         if (put.status !== 409 && put.status !== 422) throw new Error('上傳失敗 ' + put.status);
         // someone else saved at the same time: loop to re-fetch and merge
+        if (attempt === 3) throw new Error('多人同時修改，請再同步');
       }
       if (token === sessionToken) {
         lastSync = Date.now();
@@ -129,6 +149,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       }
     }
     syncing = false;
+    if (!houses.length && $('#list [role="status"]')) render();
     if (again) { again = false; sync(); }
   }
 
@@ -228,7 +249,12 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       referenceRequest = null;
       const station = request.routes?.operating.find(s => s.name === '奇岩');
       qiyan = station ? {exit:station.exit.replace(/號出口$/, ''), distanceMeters:station.distanceMeters} : null;
-      document.querySelectorAll('.home-walk').forEach(row => { row.outerHTML = referenceHTML(); });
+      // Cached cards were drawn before the first authenticated response.
+      const html = referenceHTML();
+      document.querySelectorAll('#list .walking').forEach(row => {
+        row.querySelector('.home-walk, .walk-info')?.remove();
+        row.insertAdjacentHTML('beforeend', html);
+      });
       if (atlas) {
         atlas.refreshHome?.();
         map.eachLayer(layer => { if (layer instanceof atlas.L.Popup) layer.update(); });
@@ -243,24 +269,29 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     if (!hasHome()) return '';
     const route = homeWalk();
     const exit = route ? ` ${esc(route.exit)} 號出口` : '';
-    const time = route ? walkText(route.distanceMeters) : referenceRequest ? '查詢步行路線中…' : '未取得步行路線';
+    const time = route ? walking.walkText(route.distanceMeters) : referenceRequest ? '查詢步行路線中…' : '未取得步行路線';
     return `<div class="home-walk"><span>老家到奇岩站${exit}</span><strong>${esc(time)}</strong><small>沿路網估算，每分鐘 60–80 公尺，不含等紅燈</small></div>`;
   }
   // In-memory only. Identical points share pending and completed lookups, even
   // when a popup opens before the corresponding list card has finished loading.
   const walks = new Map();
   const walkKey = h => h.lat + ',' + h.lng;
+  let walking;
+  async function routesFor(point) {
+    if (!walking) walking = await import('./atlas/walk.js?v=23');
+    return walking.walkRoutes(point);
+  }
   function lookupWalk(h) {
     const key = walkKey(h);
     const existing = walks.get(key);
     if (existing) return existing;
     const point = { lat:+h.lat, lng:+h.lng };
     const entry = {};
-    entry.ready = Promise.resolve().then(() => walkRoutes(point)).then(routes => {
+    entry.ready = routesFor(point).then(routes => {
       entry.routes = routes;
     }).catch(() => {
       entry.routes = null;
-      walks.delete(key);
+      if (walks.get(key) === entry) walks.delete(key);
     });
     walks.set(key, entry);
     return entry;
@@ -272,7 +303,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       const rows = routes[key].slice(0,2).map(stop => {
         const name = [stop.code,stop.name].filter(Boolean).join(' ');
         const note = [!stop.exit && stop.approx && '概略站位',stop.forecast].filter(Boolean).join(' · ');
-        return `<div class="walk-stop"><span>${esc(name)}${stop.exit?` <small>${esc(stop.exit)}</small>`:''}</span><strong>${esc(walkText(stop.distanceMeters))}</strong>
+        return `<div class="walk-stop"><span>${esc(name)}${stop.exit?` <small>${esc(stop.exit)}</small>`:''}</span><strong>${esc(walking.walkText(stop.distanceMeters))}</strong>
           ${note ? `<small>${esc(note)}</small>` : ''}</div>`;
       }).join('');
       return `<div class="walk-group ${key}"><b>${title}</b><div>${rows || '<span class="walk-note">5 公里內未取得步行路線</span>'}</div></div>`;
@@ -281,24 +312,43 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
   function walkingHTML(h) {
     const ref = referenceHTML();
     if (!hasPoint(h)) return `<div class="walking"><span class="walk-note">${h.mrtStation ? '登錄站名 · '+esc(h.mrtStation)+' · ' : ''}尚未定位，無法計算步行路線</span>${ref}</div>`;
-    const entry = lookupWalk(h);
-    return `<div class="walking"><div class="walk-routes">${stationHTML(entry.routes)}</div>${ref || '<small class="walk-note">沿路網估算步行時間，不含等紅燈。</small>'}</div>`;
+    const routes = walks.get(walkKey(h))?.routes;
+    return `<div class="walking"><div class="walk-routes">${stationHTML(routes)}</div>${ref || '<small class="walk-note walk-info">沿路網估算步行時間，不含等紅燈。</small>'}</div>`;
   }
   async function fillWalk(row, h, popup) {
     const entry = lookupWalk(h);
-    if (entry.routes !== undefined) return;
-    await entry.ready;
-    if (!row.isConnected || entry !== (walks.get(walkKey(h)) ?? entry)) return;
+    if (entry.routes === undefined) await entry.ready;
+    // Leaflet may have replaced the popup contents after the home route arrived.
+    if (popup) row = popup.getElement()?.querySelector('.walk-routes');
+    if (!row?.isConnected || entry !== (walks.get(walkKey(h)) ?? entry)) return;
     row.innerHTML = stationHTML(entry.routes);
     if (popup && entry.routes) popup.update();
   }
+  const walkTargets = new WeakMap();
+  const walkObserver = 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !target.isConnected) continue;
+        walkObserver.unobserve(target);
+        fillWalk(target.querySelector('.walk-routes'), walkTargets.get(target));
+      }
+    }, { rootMargin: '750px 0px' })
+    : null;
   function hydrateWalks(main, list) {
+    const sortByWalk = $('#sort').value === 'mrt';
     const first = main.firstElementChild;
     const pending = [];
-    main.querySelectorAll('.card').forEach((card,i) => {
-      const row = card.querySelector('.walk-routes');
-      if (row) pending.push(fillWalk(row,list[i]));
+    list.forEach((h,i) => {
+      if (!hasPoint(h) || walks.get(walkKey(h))?.routes) return;
+      const card = main.children[i];
+      if (i > 0 && walkObserver && !sortByWalk) {
+        walkTargets.set(card, h);
+        walkObserver.observe(card);
+      } else {
+        pending.push(fillWalk(card.querySelector('.walk-routes'), h));
+      }
     });
+    if (!sortByWalk || !pending.length) return;
     Promise.all(pending).then(() => {
       if (first !== main.firstElementChild || $('#sort').value !== 'mrt') return;
       const cards = new Map([...main.children].map(card => [card.dataset.id, card]));
@@ -308,7 +358,8 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       }
     });
   }
-  const fmt = (n, d = 0) => (n == null ? '—' : n.toLocaleString('zh-TW', { maximumFractionDigits: d }));
+  const numberFormats = [0, 1, 2].map(maximumFractionDigits => new Intl.NumberFormat('zh-TW', { maximumFractionDigits }));
+  const fmt = (n, d = 0) => (n == null ? '—' : numberFormats[d].format(n));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const STATUS = { todo: '待看', visited: '已看', pass: '不考慮' };
   function toast(msg) {
@@ -384,7 +435,17 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     }
 
     const main = $('#list');
+    walkObserver?.disconnect();
+    io?.disconnect();
     if (!houses.length) {
+      if (token && !sha && syncing) {
+        main.innerHTML = '<div class="empty" role="status">正在同步家庭清單…</div>';
+        return;
+      }
+      if (token && !sha && $('#syncPill').classList.contains('err')) {
+        main.innerHTML = '<div class="empty" role="status">尚未取得家庭清單，請點上方同步狀態重試。</div>';
+        return;
+      }
       main.innerHTML = token
         ? `<div class="empty">還沒有任何物件<br>按下方「＋ 新增」開始記錄</div>`
         : `<div class="empty">還沒連上家庭資料<br><button class="wide primary" id="emptySetup">輸入家庭金鑰</button></div>`;
@@ -435,7 +496,11 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     </div>`;
   }
 
-  const shortTime = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  function shortTime(t) {
+    const date = new Date(t);
+    return Number.isFinite(+date) ? timeFormat.format(date) : '—';
+  }
   function commentsHTML(h) {
     const list = comments.filter((c) => c.houseId === h.id);
     return `<div class="comments">
@@ -527,7 +592,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
         ${h.link ? `<a href="${esc(directListingURL(h.link, h.id))}" target="_blank" rel="noopener">🔗 物件頁</a>` : ''}
       </div>
       ${h.status !== 'pass' ? `<button class="archive-btn" data-act="archive">🗄️ 不考慮，移到封存</button>` : ''}
-      ${h.updated ? `<div class="by">最後修改：${h.by ? esc(h.by) + ' · ' : ''}${new Date(h.updated).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+      ${h.updated ? `<div class="by">最後修改：${h.by ? esc(h.by) + ' · ' : ''}${shortTime(h.updated)}</div>` : ''}
     </article>`;
   }
 
@@ -1041,7 +1106,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       <thead><tr><th>物件</th>${cols.map((c) => `<th>${c[0]}</th>`).join('')}<th>格局</th><th>樓層</th></tr></thead>
       <tbody>${list.map((h) => `<tr><td>${h.fav ? '❤️ ' : ''}${esc(h.name)}</td>${cols.map(([, f, d], i) => {
         const v = f(h);
-        const label = f === mrtKey && v != null ? walkText(v) : fmt(v, d);
+        const label = f === mrtKey && v != null ? walking.walkText(v) : fmt(v, d);
         return `<td class="${v != null && v === best[i] && list.length > 1 ? 'best' : ''}">${label}</td>`;
       }).join('')}<td>${esc(h.layout) || '—'}</td><td>${esc(h.floor) || '—'}</td></tr>`).join('')}</tbody>
     </table></div></div>`;
@@ -1086,7 +1151,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       $('#mapLoading span').textContent = '地圖載入時間較久，請檢查連線或重試。';
       $('#retryMap').hidden = false;
     }, 20000);
-    frame.src = 'atlas/index.html?embed=tracker&v=23';
+    frame.src = 'atlas/index.html?embed=tracker&v=24';
   }
   frame.addEventListener('load', () => {
     if (!frame.hasAttribute('src') || !frame.contentDocument || frame.contentDocument.URL === 'about:blank') return;
@@ -1217,7 +1282,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
       }).bindPopup(() => popupHTML(h), popupOptions);
       marker.on('popupopen', ({popup}) => {
         const row = popup.getElement()?.querySelector('.walk-routes');
-        if (row) fillWalk(row,h,popup);
+        if (row && !walks.get(walkKey(h))?.routes) fillWalk(row,h,popup);
       });
       marker.addTo(layer);
       markers.set(h.id, marker);
@@ -1274,7 +1339,9 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     render();
     const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // A long animated scroll would change its own target as skipped cards lay out.
+    const far = Math.abs(el.getBoundingClientRect().top) > innerHeight * 2;
+    el.scrollIntoView({ behavior: far ? 'instant' : 'smooth', block: 'start' });
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   $('#mapBtn').onclick = () => openMap();
@@ -1289,7 +1356,7 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     map.closePopup(); atlas.clear(); fitAll();
   };
 
-  const APP_VERSION = 'v23';
+  const APP_VERSION = 'v24';
   // ---------- settings menu ----------
   const menu = $('#menuDlg');
   const setup = $('#setupForm');
@@ -1310,8 +1377,8 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
     localStorage.setItem('ht-me', me);
     localStorage.setItem('ht-token', token);
     menu.close();
-    render();
     sync();
+    render();
   });
   $('#syncNowBtn').onclick = () => { menu.close(); sync(); };
   $('#logoutBtn').onclick = () => {
@@ -1330,9 +1397,11 @@ import {walkText,walkRoutes} from './atlas/walk.js?v=23'
   };
 
   // drop sample data left over from the first version
+  const cachedCount = all.length;
   all = all.filter((h) => h && h.id && (h.name || h.type) && !String(h.id).startsWith('demo'));
-  saveLocal();
   sync();
+  if (cachedCount !== all.length) saveLocal();
+  else refreshData();
   const view = new URLSearchParams(location.search).get('view');
   if (view === 'map' || view === 'layers') openMap(null, view === 'layers');
   else if (!token) openMenu();
